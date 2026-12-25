@@ -1,0 +1,1098 @@
+package vn.unlimit.vpngate.automode
+
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import android.util.Log
+import androidx.preference.PreferenceManager
+import de.blinkt.openvpn.core.ConfigParser
+import de.blinkt.openvpn.core.OpenVPNService
+import de.blinkt.openvpn.core.ProfileManager
+import de.blinkt.openvpn.core.VPNLaunchHelper
+import kittoku.osc.preference.OscPrefKey
+import kittoku.osc.service.ACTION_VPN_CONNECT
+import kittoku.osc.service.ACTION_VPN_DISCONNECT
+import kittoku.osc.service.SstpVpnService
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import vn.unlimit.softether.NativeLifetimeRegistry
+import vn.unlimit.softether.SoftEtherVpnService
+import vn.unlimit.softether.TeardownCompletion
+import vn.unlimit.softether.model.ConnectionConfig
+import vn.unlimit.softether.model.Route
+import vn.unlimit.vpngate.App
+import vn.unlimit.vpngate.BuildConfig
+import vn.unlimit.vpngate.models.VPNGateConnection
+import vn.unlimit.vpngate.network.SstpHostResolver
+import vn.unlimit.vpngate.state.GlobalVpnTracker
+import vn.unlimit.vpngate.utils.AppConfig
+import vn.unlimit.vpngate.utils.DataUtil
+import vn.unlimit.vpngate.utils.NotificationPolicy
+import vn.unlimit.vpngate.utils.OpenVpnAuthDefaults
+import vn.unlimit.vpngate.utils.SplitRoutingSettings
+import java.io.ByteArrayInputStream
+import java.io.InputStreamReader
+
+/**
+ * Real [AutoModeController.ConnectionAdapter] driving the app's
+ * existing VPN services (Â§27): SoftEtherVpnService, SstpVpnService
+ * and the ics-openvpn stack. Tunnel-up detection is delegated to
+ * [TunnelStateWatcher]; the wait is fully suspend/non-blocking (Â§11).
+ */
+class AndroidConnectionAdapter(
+    private val context: Context,
+    private val dataUtil: DataUtil,
+) : AutoModeController.ConnectionAdapter {
+
+    companion object {
+        private const val TAG = "AutoMode"
+
+        /** Polling bound for detecting a physical internet drop during a dial. */
+        private const val NETWORK_AVAILABILITY_POLL_MS = 250L
+
+        /**
+         * Stage 2F-F.28 Fix G: bounded safety net for teardown observation.
+         *
+         * This is NOT the synchronisation mechanism — [disconnect] waits on the
+         * real DISCONNECTED/ERROR callback and only falls back to this bound so a
+         * stack that never reports cannot wedge Auto Connect indefinitely.
+         */
+        private const val TEARDOWN_TIMEOUT_MS = 5_000L
+
+        /**
+         * AUTOCONNECT-AUDIT D-2: how often [awaitNativeSlotRelease] re-reads the registry.
+         *
+         * 100 ms is well below the granularity that matters here (the observed release
+         * arrives ~300 ms after the native exit) and cheap: the check is a read of a
+         * process-wide object with no I/O.
+         */
+        private const val NATIVE_SLOT_POLL_MS = 100L
+
+        /**
+         * AUTOCONNECT-AUDIT D-1: the native connect budget, as a fraction of the
+         * per-attempt budget the controller waits on.
+         *
+         * 4/5 = 80 %: see the derivation in [connectSoftEther]. Expressed as a
+         * numerator/denominator pair so the arithmetic stays integer and exact.
+         */
+        private const val NATIVE_TIMEOUT_FRACTION_NUM = 4L
+        private const val NATIVE_TIMEOUT_FRACTION_DEN = 5L
+
+        /**
+         * AUTOCONNECT-AUDIT D-1: floor for the native connect budget.
+         *
+         * A very short per-attempt setting must still allow a TCP connect, a TLS
+         * handshake and the VPNCONNECT watermark exchange to complete, so the
+         * fraction above is never allowed to shrink the native budget below this.
+         */
+        private const val MIN_NATIVE_CONNECT_TIMEOUT_MS = 1_500L
+    }
+
+    @Volatile
+    private var currentProtocol: AutoModeProtocol? = null
+
+    /**
+     * AUTOCONNECT-FIX-5 (v1.0.35): the outcome of the most recent [disconnect] teardown.
+     *
+     * [disconnect] already computes this value to decide which line to log; it was
+     * simply never retained, so the controller could not distinguish "the teardown
+     * released the native structures" from "ownership was retained and the next start
+     * will be refused". Keeping the enum — rather than a boolean — leaves the exact
+     * reason available for diagnostics without re-deriving it.
+     *
+     * `null` means no teardown has run yet, or the last one timed out
+     * (`withTimeoutOrNull` returned null, which the code below already treats as "not
+     * confirmed, never completed"). Both are reported as *resolved* by
+     * [lastTeardownWasResolved] so that the retry-skip only ever engages on the one
+     * outcome that actually refuses a new attempt.
+     */
+    @Volatile
+    private var lastTeardownOutcome: TeardownCompletion.Outcome? = null
+
+    /**
+     * Stage 2F-F.2 (Q-7): L2TP/IPsec is the one protocol this adapter cannot
+     * drive unattended — it needs the OS Settings UI, which no background
+     * intent can open.
+     *
+     * Auto Connect asks this before attempting a protocol, so an L2TP entry in
+     * the user's priority list is skipped instead of being entered, logged and
+     * then waited out for the full per-attempt timeout on a connection that
+     * could never succeed.
+     *
+     * This is scoped to the Auto Connect background path only. A manually
+     * initiated L2TP connection is untouched: the entry remains in the
+     * priority settings, the capability data is unchanged, and this says
+     * nothing about whether L2TP works when the user starts it by hand.
+     */
+    override fun canAutoConnect(protocol: AutoModeProtocol): Boolean = when (protocol) {
+        AutoModeProtocol.L2TP_IPSEC -> false
+        else -> true
+    }
+
+    override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+        currentProtocol = protocol
+        NotificationPolicy.applyNotificationPreferences(dataUtil, context)
+        val conn = candidate.payload as? VPNGateConnection ?: return
+        // Publish the attempt into the app-wide tunnel state *before* touching a
+        // service. Pressing Connect means CONNECTING, not CONNECTED: only the
+        // stack's own "tunnel is up" signal may promote this to CONNECTED, so
+        // the UI, the status screen and Auto Mode can never disagree.
+        GlobalVpnTracker.reportConnecting(
+            protocol = protocol.displayName,
+            serverHost = conn.hostName,
+            serverIp = conn.ip,
+        )
+
+        // Auto Mode is deliberately cache-only for OpenVPN. Candidate
+        // eligibility requires a locally available profile, and this connect
+        // path never invokes the manual/on-demand profile downloader.
+
+        // v1.0.87: MS-SSTP needs an address, not only a name.
+        //
+        // The SSTP stack resolves its own hostname through the system resolver,
+        // which is exactly what a censoring network poisons. Resolving here —
+        // system DNS first, then DNS-over-HTTPS — and handing the stack the
+        // address removes that single point of failure while leaving SNI and
+        // certificate verification on the hostname. Runs off the main thread
+        // and never throws; null means "not resolved", which restores the
+        // previous behaviour.
+        val sstpAddress = if (protocol == AutoModeProtocol.MS_SSTP) {
+            runCatching { SstpHostResolver.resolve(conn.calculateHostName) }.getOrNull()
+        } else {
+            null
+        }
+
+        withContext(Dispatchers.Main) {
+            when (protocol) {
+                AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(conn, useTcp = true)
+                AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(conn, useTcp = false)
+                AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false)
+                AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true)
+                AutoModeProtocol.MS_SSTP -> connectSstp(conn, sstpAddress)
+                AutoModeProtocol.L2TP_IPSEC -> {
+                    // L2TP/IPsec needs the OS Settings UI; not automatable in background.
+                    Log.w(TAG, "L2TP connect is not automatable in background")
+                }
+            }
+        }
+    }
+
+    /**
+         * Stage 2F-F.28 Fix E: the non-suspending teardown primitive.
+         *
+         * Enqueues the teardown intents to the main looper and returns, so a
+         * caller can guarantee the request was issued before it publishes a
+         * terminal UI state. Idempotent per request via [teardownDispatched].
+         */
+        override fun requestDisconnect() {
+            GlobalVpnTracker.reportDisconnecting()
+            if (!teardownDispatched.compareAndSet(false, true)) return
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                dispatchDisconnectIntents()
+                teardownDispatched.set(false)
+            }
+        }
+
+        private fun dispatchDisconnectIntents(teardownAttemptId: Int = 0) {
+            // Stage 2F-F.28AD-B: a caller that is waiting for one specific teardown passes
+            // the id it armed its waiter with; every other caller passes 0 and the service
+            // allocates its own, exactly as before.
+            startService(
+                SoftEtherVpnService.ACTION_DISCONNECT,
+                SoftEtherVpnService::class.java,
+                teardownAttemptId,
+            )
+            ProfileManager.setConntectedVpnProfileDisconnected(context)
+            startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
+            startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+        }
+
+        /**
+         * FIX-2: the fire-and-forget teardown Auto Mode issues on its terminal give-up.
+         *
+         * The give-up happens because *this application's own* native operation never
+         * resolved, so the process-wide native slot is still held and no new attempt can be
+         * admitted. Requesting a teardown is what puts the slot into the TEARDOWN phase with
+         * an expired reporting deadline, which is the state the registry's TEARDOWN
+         * soft-bound is designed to reclaim. Without this, nothing ever asked the wedged
+         * operation to stop, so there was nothing for that bound to recover.
+         *
+         * Deliberately NOT routed through [requestDisconnect]:
+         *
+         *  - [requestDisconnect] is gated by [teardownDispatched], a once-per-request
+         *    idempotency flag. A normal disconnect that ran earlier in the same attempt may
+         *    still hold that flag, and a dropped recovery request would leave the user stuck
+         *    with no other way out. This path must always dispatch.
+         *  - it also allocates its own teardown identity rather than relying on the
+         *    service's allocation, so the teardown this path causes is distinguishable in
+         *    the service's own accounting.
+         *
+         * Nothing arms a waiter for that identity: the recovery teardown is fire-and-forget
+         * precisely because the native operation may never complete, and a waiter that could
+         * never be satisfied is not worth arming.
+         */
+        override fun requestRecoveryTeardown() {
+            GlobalVpnTracker.reportDisconnecting()
+            val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                dispatchDisconnectIntents(teardownAttemptId)
+            }
+        }
+
+        private val teardownDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        override suspend fun disconnect() {
+            // Mark the teardown first so anything asking "is a connection in
+            // flight?" during the gap sees DISCONNECTING rather than a stale
+            // CONNECTED. The services' own callbacks finish the job by moving the
+            // state to DISCONNECTED.
+            GlobalVpnTracker.reportDisconnecting()
+
+            // Stage 2F-F.28 Fix G: replace the fixed `delay(200)` with an actual
+            // lifecycle completion signal.
+            //
+            // The old delay assumed the OS TUN and native sockets were released
+            // within 200 ms. Nothing guaranteed that, so callers proceeded to the
+            // next server while a live tunnel could still be up. Now the waiter
+            // completes when the stack actually reports teardown COMPLETE.
+            //
+            // Stage 2F-F.28AA: the waiter now carries a [TeardownCompletion] rather than
+            // being satisfied by any completion at all, and it is disarmed with its own
+            // arm token so this call can never disarm a waiter armed after it.
+            //
+            // Stage 2F-F.28AD-B: allocate the teardown identity FIRST and arm for exactly
+            // that teardown. Ordering matters: the service allocates its own id only once
+            // the disconnect intent arrives, which is after this waiter would exist, so an
+            // identity has to be reserved here and handed to the service in the intent.
+            // Without it the waiter could only be matched by recency, which is how a
+            // re-entrant NOOP completion ended this wait early and then made the real
+            // completion look stale.
+            val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
+            val teardown = CompletableDeferred<TeardownCompletion>()
+            val armToken = TunnelStateWatcher.armTeardown(teardownAttemptId) { result ->
+                teardown.complete(result)
+            }
+            var result: TeardownCompletion? = null
+            try {
+                withContext(Dispatchers.Main) { dispatchDisconnectIntents(teardownAttemptId) }
+                result = withTimeoutOrNull(TEARDOWN_TIMEOUT_MS) { teardown.await() }
+            } finally {
+                TunnelStateWatcher.disarmTeardown(armToken)
+            }
+            when {
+                result == null ->
+                    // A timeout means "not confirmed", never "completed".
+                    log("[AUTO] Teardown NOT confirmed within ${TEARDOWN_TIMEOUT_MS}ms")
+
+                result.nativeCleanupConfirmed ->
+                    log("[AUTO] Teardown confirmed complete (${result.describe()})")
+
+                else ->
+                    // Stage 2F-F.28AA: a completion that is not NATIVE_CONFIRMED. The
+                    // previous code logged "confirmed" for this case, which is how Auto
+                    // Mode came to start a new server while the old native operation was
+                    // still running. Naming the real outcome keeps the distinction
+                    // visible in the log without changing what this function returns.
+                    //
+                    // R2 (v1.0.11 audit §2.5 sub-defect): that single message was
+                    // emitted for BOTH NATIVE_UNRESOLVED and NOOP_REENTRANT, so it
+                    // promised "ownership retained … will be refused" on a condition
+                    // that never refuses anything — every observed NOOP_REENTRANT was
+                    // followed by a real NATIVE_CONFIRMED within ~1 s. The
+                    // NATIVE_UNRESOLVED text below is preserved VERBATIM because
+                    // AutoModeNativeBusyTest / AutoModeControllerTest assert it; only a
+                    // distinct NOOP_REENTRANT branch is added.
+                    when (result.outcome) {
+                        TeardownCompletion.Outcome.NATIVE_UNRESOLVED -> log(
+                            "[AUTO] Teardown finished but NATIVE CLEANUP UNCONFIRMED " +
+                                    "(${result.describe()}); ownership retained, " +
+                                    "a new native attempt will be refused",
+                        )
+
+                        TeardownCompletion.Outcome.NOOP_REENTRANT -> log(
+                            "[AUTO] Re-entrant teardown completion observed; native " +
+                                    "confirmation expected shortly (${result.describe()})",
+                        )
+
+                        else -> log(
+                            "[AUTO] Teardown finished: ${result.describe()}",
+                        )
+                    }
+            }
+            // AUTOCONNECT-FIX-5 (v1.0.35): retain the outcome this function just
+            // interpreted, so the controller can ask whether a retry could be admitted.
+            // A timeout (`result == null`) stays `null` — "not confirmed, never
+            // completed" — and is treated as resolved below, i.e. it never changes the
+            // pre-v1.0.35 retry behaviour.
+            lastTeardownOutcome = result?.outcome
+            currentProtocol = null
+        }
+
+    /**
+     * AUTOCONNECT-FIX-5 (v1.0.35): only `NATIVE_UNRESOLVED` makes the registry refuse a
+     * new native attempt, so only that outcome suppresses the post-slot-release retry.
+     *
+     * `NATIVE_CONFIRMED` obviously permits one. `NOOP_REENTRANT` published a terminal
+     * state for a session that had nothing left to release (every observed instance was
+     * followed by a real `NATIVE_CONFIRMED` within ~1 s), and
+     * `FOREIGN_STACK_TERMINAL` asserts nothing about native cleanup — neither refuses a
+     * start, so neither may suppress a retry. A timeout is left on the old path too:
+     * the state is unknown, and this fix only narrows the one state the device
+     * evidence actually covers.
+     */
+    override fun lastTeardownWasResolved(): Boolean =
+        lastTeardownOutcome != TeardownCompletion.Outcome.NATIVE_UNRESOLVED
+
+    /**
+     * Stage 2F-F.28 Fix D: arm the tunnel watcher BEFORE the connect request.
+     *
+     * Split out of [awaitTunnel] so `AutoModeController` can order
+     * arm -> connect -> wait, closing the window in which a fast CONNECTED
+     * arrives before anybody is listening.
+     */
+    override fun armTunnelWatch(protocol: AutoModeProtocol) {
+        // The deferred MUST exist before beginAttempt() registers the callback:
+        // beginAttempt replays an already-terminal state synchronously, so a
+        // deferred created later would miss that replay.
+        val deferred = CompletableDeferred<Boolean>()
+        armedTunnel = deferred
+        pendingArm = protocol
+        TunnelStateWatcher.beginAttempt(protocol) { deferred.complete(true) }
+        // Stage 2F-F.28AA: arm a second deferred for the native-busy refusal, so an armed
+        // wait can end early with a cause instead of expiring on its timeout. Racing two
+        // deferreds keeps `awaitArmedTunnel`'s shape — one completion wins, the other is
+        // ignored — and means a refusal costs milliseconds rather than the full
+        // per-attempt timeout that made Auto Mode blame the server.
+        val busy = CompletableDeferred<Boolean>()
+        armedNativeBusy = busy
+        TunnelStateWatcher.onNativeBusy = { busy.complete(true) }
+        // AUTOCONNECT-AUDIT D-4: arm a third deferred for a terminal failure the stack
+        // reports before the budget expires, so a fast failure ends the wait instead of
+        // costing the full per-attempt timeout. Reset the per-attempt flag here, because
+        // it is only meaningful for the attempt that armed it.
+        lastArmedFailure = false
+        // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): the refusal verdict is per-attempt too, so a
+        // stale `true` from a previous attempt can never classify this one.
+        lastArmedBusyRefused = false
+        // v1.0.53 (§1.6.45) TASK B.6: same per-attempt discipline for the missing-config
+        // verdict. `connect()` sets it, `awaitArmedOutcome()` reads it, and every
+        // `armTunnelWatch()` clears it, so a profile-less attempt can never label a
+        // later, unrelated one.
+        lastMissingConfig = false
+        val failed = CompletableDeferred<Boolean>()
+        armedAttemptFailed = failed
+        TunnelStateWatcher.onAttemptFailed = { failed.complete(true) }
+    }
+
+    override suspend fun awaitArmedTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
+        if (pendingArm != protocol) {
+            // Not armed for this protocol (e.g. a test double or a caller that
+            // skipped the arm): fall back to arming now.
+            armTunnelWatch(protocol)
+        }
+        val deferred = armedTunnel
+            ?: return awaitTunnel(protocol, timeoutMs)
+        return try {
+            // select needs to be raced rather than awaited in sequence: the refusal can
+            // arrive before, during or after the tunnel signal, and whichever happens
+            // first is the real outcome.
+            if (deferred.isCompleted) {
+                deferred.await()
+            } else {
+                val busy = armedNativeBusy
+                val failed = armedAttemptFailed
+                if (busy == null || failed == null) {
+                    withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
+                } else {
+                    // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 2 / BUG 3): the
+                    // select races two deferreds, and NEITHER may ever complete
+                    // for a server that simply never comes up (the stack reports
+                    // DISCONNECTED/ERROR, which fires TunnelStateWatcher.onTunnelLost
+                    // — a callback that is NOT wired to `armedTunnel`). Without a
+                    // bound the select suspends forever and Auto Mode hangs: the
+                    // `skipRequested` check in runAutoMode is never reached, and a
+                    // user "Try next server" press does nothing.
+                    //
+                    // The timeout is the SAME user-configured per-attempt budget
+                    // (`attemptTimeoutMs`, PROJECT_SPECIFICATION.md §6.7 R5), so an
+                    // exhausted window yields `false` and the loop advances. This
+                    // is the coroutine-level half of the two-layer fix; the native
+                    // race is bounded separately via ConnectionConfig.connectTimeoutMs.
+                    withTimeoutOrNull(timeoutMs) {
+                        kotlinx.coroutines.selects.select<Boolean> {
+                            deferred.onAwait { it }
+                            busy.onAwait { false }
+                            // AUTOCONNECT-AUDIT D-4: a terminal failure is also an answer.
+                            failed.onAwait { false }
+                        }
+                    } ?: false
+                }
+            }
+        } finally {
+            // AUTOCONNECT-AUDIT D-4: capture the failure verdict before the deferreds are
+            // dropped, so awaitArmedOutcome() can report NATIVE_ERROR instead of
+            // downgrading a real failure to a timeout.
+            lastArmedFailure = armedAttemptFailed?.isCompleted == true
+            // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): capture the refusal verdict before the
+            // deferreds are dropped. `armedNativeBusy` completes ONLY on a real start
+            // refusal, so a silent deferred means our own operation held the slot.
+            lastArmedBusyRefused = armedNativeBusy?.isCompleted == true
+            if (pendingArm == protocol) {
+                pendingArm = null
+                armedTunnel = null
+                armedNativeBusy = null
+                armedAttemptFailed = null
+                TunnelStateWatcher.onNativeBusy = null
+                TunnelStateWatcher.onAttemptFailed = null
+                TunnelStateWatcher.endAttempt()
+            }
+        }
+    }
+
+    @Volatile
+    private var armedTunnel: CompletableDeferred<Boolean>? = null
+
+    /**
+     * Stage 2F-F.28AA: armed alongside [armedTunnel]; completes when a start is refused
+     * because the process-wide native slot is still held.
+     */
+    @Volatile
+    private var armedNativeBusy: CompletableDeferred<Boolean>? = null
+
+    /**
+     * AUTOCONNECT-AUDIT D-4: armed alongside [armedTunnel]; completes when the stack
+     * reports a terminal failure for this attempt (SoftEther `STATE_ERROR`, OpenVPN
+     * `LEVEL_AUTH_FAILED`).
+     */
+    @Volatile
+    private var armedAttemptFailed: CompletableDeferred<Boolean>? = null
+
+    /**
+     * AUTOCONNECT-AUDIT D-4: did the attempt that just ended report a terminal failure?
+     *
+     * [awaitArmedTunnel] returns a boolean, which cannot express three outcomes, and its
+     * callers include the plain "did a tunnel come up" path. The verdict is therefore
+     * remembered here for [awaitArmedOutcome] to read immediately afterwards, and reset
+     * by every [armTunnelWatch] so a stale flag can never describe a later attempt.
+     */
+    @Volatile
+    private var lastArmedFailure = false
+
+    /**
+     * v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): did the armed attempt end because the START was
+     * REFUSED, or merely because its budget expired?
+     *
+     * [awaitArmedOutcome] has to tell two situations apart that used to look identical:
+     *
+     *  - **case 1 — our own attempt timed out while its native operation is still running.**
+     *    `tryAcquire()` succeeded, the server was contacted, and the slot is held by the very
+     *    operation this attempt started. The correct outcome is [TIMED_OUT]; the post-attempt
+     *    path already knows how to clean up after it.
+     *  - **case 2 — the start was refused.** `tryAcquire()` failed because a PREVIOUS
+     *    operation still owns the slot, so the server was never contacted. The correct
+     *    outcome is [NATIVE_BUSY].
+     *
+     * `armedNativeBusy` completes only through `TunnelStateWatcher.onSoftEtherNativeBusy`,
+     * which the service fires only when it refuses a start (`TunnelStateWatcher.kt:301-305`).
+     * Its completion is therefore an exact discriminator: it cannot fire for our own attempt.
+     * The previous code re-checked `isNativeSlotBusy()` instead, which answers "yes" in BOTH
+     * cases and mis-labelled case 1 as a refusal — the defect the v1.0.36 device run exposed
+     * (`DEVICE_VERIFY_AUTOCONNECT_FIX_6_REPORT.md` §7.1: both terminals had
+     * `registry=attempt=N phase=CONNECTING` with N equal to the controller's own attempt).
+     *
+     * Captured in [awaitArmedTunnel]'s `finally` for the same reason as [lastArmedFailure]:
+     * the deferreds are dropped there, and the verdict has to outlive them.
+     */
+    @Volatile
+    private var lastArmedBusyRefused = false
+
+    /**
+     * v1.0.53 (§1.6.45) TASK B.6: did the attempt that just ended fail because the
+     * protocol had no data to dial?
+     *
+     * Set by [connectOpenVpn] when the `.ovpn` profile is absent, read by
+     * [awaitArmedOutcome] before it waits, and cleared by every [armTunnelWatch].
+     *
+     * A field rather than a thrown exception on purpose. Throwing would make the
+     * controller's generic `catch (e: Exception)` path run `adapter.disconnect()` — a
+     * teardown of a tunnel this attempt never started — and would still not produce a
+     * distinguishable [AutoModeController.AttemptOutcome]. A flag lets the outcome be
+     * reported as its own value, with no teardown and no wait.
+     */
+    @Volatile
+    private var lastMissingConfig = false
+
+    /**
+     * Stage 2F-F.28AA: report *why* an armed attempt ended, so Auto Mode can distinguish
+     * "the server did not come up" from "our own previous native operation is still
+     * running".
+     *
+     * Defaults to the boolean projection of [awaitArmedTunnel] so an adapter that does not
+     * model the refusal — every existing test double — behaves exactly as before.
+     */
+    override suspend fun awaitArmedOutcome(
+        protocol: AutoModeProtocol,
+        timeoutMs: Long,
+    ): AutoModeController.AttemptOutcome {
+        // v1.0.53 (§1.6.45) TASK B.6: a protocol with no data to dial has already
+        // failed, before any wait starts. Checking here (rather than after
+        // awaitArmedTunnel) is the whole point: there is nothing to wait for, so the
+        // per-attempt budget must not be spent on it. This is the exact defect the
+        // old silent `return` in connectOpenVpn produced — a full timeout billed to a
+        // server that was never contacted, reported as TIMED_OUT.
+        if (lastMissingConfig) {
+            logClassification(protocol, AutoModeController.AttemptOutcome.MISSING_CONFIG)
+            return AutoModeController.AttemptOutcome.MISSING_CONFIG
+        }
+        // Race the normal tunnel/native verdict against loss of the validated
+        // physical uplink. This is deliberately independent of the VPN tunnel
+        // state: the VPN interface itself must not count as internet access.
+        val up = if (!GlobalVpnTracker.isAnyNetworkAvailable()) {
+            false
+        } else {
+            coroutineScope {
+                val attempt = async { awaitArmedTunnel(protocol, timeoutMs) }
+                val networkLost = async {
+                    while (GlobalVpnTracker.isAnyNetworkAvailable()) {
+                        delay(NETWORK_AVAILABILITY_POLL_MS)
+                    }
+                    true
+                }
+                try {
+                    select<Boolean> {
+                        attempt.onAwait { it }
+                        networkLost.onAwait { false }
+                    }
+                } finally {
+                    if (!attempt.isCompleted) attempt.cancelAndJoin()
+                    networkLost.cancel()
+                }
+            }
+        }
+        val outcome = when {
+            up -> AutoModeController.AttemptOutcome.TUNNEL_UP
+            // AUTOCONNECT-AUDIT D-4: the stack reported a terminal failure while this
+            // attempt was armed. That is a verdict about the endpoint, not an expired
+            // budget, and it is checked before the slot because a finished operation
+            // cannot still own it.
+            lastArmedFailure -> AutoModeController.AttemptOutcome.NATIVE_ERROR
+            // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): classify on whether the REFUSAL fired,
+            // not on whether the slot happens to be busy now.
+            //
+            // `isNativeSlotBusy()` answers "yes" both when a previous operation holds the
+            // slot (a genuine refusal) and when our own attempt is still unwinding after
+            // its timeout (not a refusal at all). Using it here is what turned a
+            // slow-but-recoverable endpoint into `ERROR_NATIVE_UNRESOLVED` twice in the
+            // v1.0.36 device run, 7.7 s before the native stack reached its own verdict
+            // (DEVICE_VERIFY_AUTOCONNECT_FIX_6_REPORT.md §7.1). The deferred is the exact
+            // fact: it completes only when the service refused the start.
+            lastArmedBusyRefused -> AutoModeController.AttemptOutcome.NATIVE_BUSY
+            else -> AutoModeController.AttemptOutcome.TIMED_OUT
+        }
+        logClassification(protocol, outcome)
+        return outcome
+    }
+
+    /**
+     * v1.0.53 (§1.6.45) TASK B.6: one developer-log line per attempt, naming what the
+     * outcome *means* rather than only what it is called.
+     *
+     * ## What this can and cannot separate
+     *
+     * The classification is built **only** from evidence this adapter actually holds:
+     * the armed-attempt verdicts (`lastArmedFailure`, `lastArmedBusyRefused`), the
+     * missing-config flag, and the outcome itself. It deliberately does not guess.
+     *
+     * That is why four of the brief's categories collapse into
+     * [AutoConnectAttemptClass.ENDPOINT_REJECTED]: a refused TCP connect, a rejected
+     * TLS handshake, a non-SoftEther reply to the VPNCONNECT watermark, and an auth
+     * rejection all arrive here as [AutoModeController.AttemptOutcome.NATIVE_ERROR],
+     * because `TunnelStateWatcher` maps SoftEther `STATE_ERROR` and OpenVPN
+     * `LEVEL_AUTH_FAILED` to the same `onAttemptFailed` callback and does not forward
+     * the stack's `logmessage`. Separating them needs a `TunnelStateWatcher` change,
+     * which is outside this phase's authorized file set — so the log names the one
+     * honest fact and lists the possibilities it stands for, instead of inventing a
+     * distinction the data does not support.
+     *
+     * Likewise [AutoConnectAttemptClass.WRONG_DATA_SUSPECT] is never emitted here: it
+     * is a property of the server record (a port with no config, an SSTP flag with no
+     * port), not of an attempt, and it is reported by the data audit rather than
+     * asserted from a single dial.
+     */
+    private fun logClassification(
+        protocol: AutoModeProtocol,
+        outcome: AutoModeController.AttemptOutcome,
+    ) {
+        val cls = classifyAttempt(outcome)
+        log("[AUTO] ATTEMPT_CLASS ${cls.name} outcome=${outcome.name} protocol=${protocol.id}")
+    }
+
+    /**
+     * Stage 2F-F.28AA: is the process-wide native slot still owned by an unresolved
+     * operation? Read-only; never attempts to acquire or force anything.
+     */
+    private fun isNativeSlotBusy(): Boolean {
+        val registry = runCatching { NativeLifetimeRegistry.process }.getOrNull() ?: return false
+        return !registry.isAdmissible() || registry.isBlocked()
+    }
+
+    /**
+     * AUTOCONNECT-AUDIT D-2: wait until the process-wide native slot is admissible again.
+     *
+     * A NATIVE_BUSY refusal means our own previous native operation is still running, and
+     * its completion is observable through [NativeLifetimeRegistry]. Polling that is what
+     * lets the controller wait for the real event instead of paying a fixed number of blind
+     * retries and then abandoning the run — on the 2026-10-17 device run the slot was
+     * released 313 ms after the run had already given up.
+     *
+     * The poll is deliberately read-only: it never acquires, forces or reclaims anything, so
+     * the fail-closed admission policy is untouched. `false` is returned only when the slot
+     * is still held at the deadline, which is the one case where the operation is genuinely
+     * stuck.
+     */
+    override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
+        if (!isNativeSlotBusy()) return true
+        val startedAt = System.currentTimeMillis()
+        while (System.currentTimeMillis() - startedAt < timeoutMs) {
+            kotlinx.coroutines.delay(NATIVE_SLOT_POLL_MS)
+            if (!isNativeSlotBusy()) {
+                log(
+                    "[AUTO] Native slot released after " +
+                            "${System.currentTimeMillis() - startedAt}ms",
+                )
+                return true
+            }
+        }
+        return !isNativeSlotBusy()
+    }
+
+    @Volatile
+    private var pendingArm: AutoModeProtocol? = null
+
+    /**
+     * Stage 2F-F.28 Fix C: is a VPN **owned by this application** established
+     * right now?
+     *
+     * `awaitTunnel()` can time out even after `Builder.establish()` succeeded,
+     * purely because the CONNECTED notification was late or lost. Without this
+     * check Auto Connect would classify that attempt as "Protocol failed" and
+     * move on while a real tunnel was live.
+     *
+     * Ownership is decided by the system's own VPN owner UID, so an unrelated
+     * third-party VPN is never mistaken for this app's tunnel. `minSdk` is 24
+     * and `NetworkCapabilities.getOwnerUid()` only exists from API 30, so the
+     * UID is read reflectively via [VpnOwnerUidReader]: a direct compiled call
+     * used to crash the app on Android 10 with `NoSuchMethodError`.
+     *
+     * Deliberately NOT sourced from `GlobalVpnTracker`: that tracker is itself
+     * driven by the same listener chain that can be late, so consulting it
+     * would not be an independent check.
+     */
+    override suspend fun isOwnTunnelEstablished(): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                    ?: return@withContext false
+                val myUid = android.os.Process.myUid()
+                val sdk = android.os.Build.VERSION.SDK_INT
+                for (net in cm.allNetworks) {
+                    val caps = cm.getNetworkCapabilities(net) ?: continue
+                    if (!caps.hasTransport(
+                            android.net.NetworkCapabilities.TRANSPORT_VPN
+                        )
+                    ) continue
+                    // Never link getOwnerUid() directly: on API 29 the method is
+                    // absent from the framework and the call throws
+                    // NoSuchMethodError, which is an Error, not an Exception.
+                    val ownerUid = VpnOwnerUidReader.read(caps, sdk) ?: continue
+                    val owned = OwnedVpnDecision.isOwnedByThisApp(
+                        hasVpnTransport = true,
+                        ownerUid = ownerUid,
+                        sdkInt = sdk,
+                        myUid = myUid,
+                    )
+                    if (owned) return@withContext true
+                }
+                false
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "Owned-VPN check failed: ${e.javaClass.simpleName}: ${e.message}")
+                false
+            }
+        }
+
+    /**
+     * v1.0.32 (AUTOCONNECT-FIX-2): diagnostic read of the Global Tunnel State.
+     *
+     * Used only to print the tracker's opinion next to
+     * [isOwnTunnelEstablished]'s when the two disagree, so a device run can place
+     * the slot-non-release race. Never a decision input — see the interface KDoc
+     * for why ownership must not come from this tracker.
+     */
+    override fun tunnelTrackerStatus(): String =
+        runCatching { vn.unlimit.vpngate.state.GlobalVpnTracker.currentStatus.name }
+            .getOrDefault("UNKNOWN")
+
+    override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        activeTunnelWait = deferred
+        TunnelStateWatcher.beginAttempt(protocol) { deferred.complete(true) }
+        try {
+            return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
+        } finally {
+            activeTunnelWait = null
+            TunnelStateWatcher.endAttempt()
+        }
+    }
+
+    /**
+     * Interrupt the in-flight attempt for the Try next server button:
+     * complete the tunnel wait negatively and tear down the half-open
+     * service connection so the controller can move on immediately.
+     *
+     * Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 2): the armed wait used by
+     * Auto Mode is [armedTunnel], NOT [activeTunnelWait] — the latter is the
+     * fallback used by [awaitTunnel]. Completing only `activeTunnelWait` left
+     * the armed `select` in [awaitArmedTunnel] waiting on a deferred nothing
+     * would complete, so a "Try next server" press hung the run. Both are
+     * completed here so the skip is observed regardless of which wait path the
+     * current attempt took.
+     */
+    fun skipCurrent() {
+        armedTunnel?.complete(false)
+        activeTunnelWait?.complete(false)
+        currentProtocol = null
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            startService(SoftEtherVpnService.ACTION_DISCONNECT, SoftEtherVpnService::class.java)
+            ProfileManager.setConntectedVpnProfileDisconnected(context)
+            startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
+            startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+        }
+    }
+
+    @Volatile
+    private var activeTunnelWait: CompletableDeferred<Boolean>? = null
+
+    override fun log(message: String) {
+        Log.d(TAG, message)
+        AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, message)
+    }
+
+    // ---- Protocol connectors (mirror the existing manual flows) ----
+
+    private fun connectSoftEther(conn: VPNGateConnection, useTcp: Boolean) {
+        val vpnIntent = VpnService.prepare(context)
+        if (vpnIntent != null) {
+            Log.w(TAG, "VPN permission not granted; cannot connect in background")
+            throw AutoModeController.VpnPermissionMissingException()
+        }
+
+        val isUdpOnly = conn.isUdpOnly
+        // serverPort is the server's TCP listener port for EVERY transport.
+        // The native stack uses it only for the TCP connect and the login
+        // PACK (ctx->port is read by transport_thread_tcp alone), and
+        // SoftEther UDP accelerates over that same TCP control channel while
+        // the UDP endpoint is learned from the server's Welcome PACK or the
+        // NAT-T rendezvous. Passing seUdpPort here would put a UDP port — or
+        // 0/UNKNOWN — into a TCP field. 0 = no TCP listener published.
+        val serverPort = conn.seTcpPort
+        val serverName = conn.getName(!useTcp, true)
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val serverHost = if (useDomain) conn.calculateHostName else conn.ip ?: return
+
+        // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 3): plumb the user's
+        // per-attempt timeout into the native connect so the parallel race is
+        // bounded by the same user setting the controller waits on (D-1 below
+        // makes the native side strictly shorter, not identical).
+        //
+        // AutoModeEngine already reads this exact setting for the controller's
+        // `attemptTimeoutMs` (`du.getAutoModeTimeoutSeconds() * 1000`); reading
+        // the same Settings source here keeps ONE source of truth (the
+        // preference) without widening the ConnectionAdapter.connect()
+        // signature — which would ripple into every test double. The native
+        // side consumes it via ConnectionController `client.setTimeout(
+        // config.connectTimeoutMs)`; without this the race kept its 30000 ms
+        // default and ignored the user's setting entirely.
+        //
+        // Two-layer fix with the Kotlin-side bound in awaitArmedTunnel():
+        //   layer 1 (here)      — native race timeout (connection-level, 80 %)
+        //   layer 2 (FIX 2)     — armed select timeout (coroutine-level, 100 %)
+        val attemptTimeoutMs = dataUtil.getAutoModeTimeoutSeconds().toLong() * 1000
+
+        // AUTOCONNECT-AUDIT D-1: hand the native connect a budget STRICTLY SMALLER than
+        // the wait the controller performs.
+        //
+        // Both layers used to use the identical figure, so the two deadlines coincided
+        // and the outcome was decided by whichever timer fired first: on the 2026-10-17
+        // run the native exit and the controller's give-up landed 27 ms apart. With the
+        // native verdict due first, an unresponsive server is reported as a native
+        // failure — and the process-wide slot is released — BEFORE the controller
+        // rotates, instead of the rotation immediately running into NATIVE_BUSY.
+        //
+        // Nothing that could have succeeded is lost: an attempt that cannot finish its
+        // handshake within 80 % of the window could not have produced a verified tunnel
+        // inside the full window either. The remaining 20 % is what the teardown and the
+        // verdict's trip back to the adapter need.
+        val nativeConnectTimeoutMs =
+            (attemptTimeoutMs * NATIVE_TIMEOUT_FRACTION_NUM / NATIVE_TIMEOUT_FRACTION_DEN)
+                .coerceAtLeast(MIN_NATIVE_CONNECT_TIMEOUT_MS)
+
+        val config = ConnectionConfig(
+            serverHost = serverHost,
+            serverPort = serverPort,
+            username = "vpn",
+            password = "vpn",
+            virtualHub = "vpngate",
+            sessionName = serverName,
+            localAddress = "10.21.0.2",
+            prefixLength = 19,
+            dnsServer = resolvePrimaryDns(),
+            secondaryDnsServer = resolveSecondaryDns(),
+            routes = listOf(Route("0.0.0.0", 0)),
+            mtu = 1500,
+            useTcp = useTcp,
+            udpPort = conn.seUdpPort,
+            udpOnly = isUdpOnly,
+            connectTimeoutMs = nativeConnectTimeoutMs.toInt(),
+            clientProductName = "VPN Gate Connector Pro",
+            clientVersion = BuildConfig.VERSION_NAME,
+            clientBuild = BuildConfig.VERSION_CODE,
+            maxConnections = dataUtil.getSoftEtherMaxConnections(),
+            excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
+                .map { it.packageName },
+            splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
+            bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, context),
+        )
+        SoftEtherVpnService.notificationTargetActivity =
+            vn.unlimit.vpngate.activities.MainActivity::class.java
+        val intent = Intent(context, SoftEtherVpnService::class.java).apply {
+            action = SoftEtherVpnService.ACTION_CONNECT
+            putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
+        }
+        startForegroundCompatible(intent, SoftEtherVpnService::class.java)
+
+        dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, !useTcp)
+        dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_SOFTETHER_USE_UDP, !useTcp)
+        dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "softether")
+        dataUtil.lastVPNConnection = conn
+    }
+
+    private fun connectOpenVpn(conn: VPNGateConnection, useUdp: Boolean) {
+        if (VpnService.prepare(context) != null) {
+            Log.w(TAG, "VPN permission not granted; cannot connect in background")
+            throw AutoModeController.VpnPermissionMissingException()
+        }
+        // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
+        // the explicit/manual connection flow. Never download a profile here.
+        val data = conn.getOpenVpnConfigDataString(useUdp)
+        if (data.isNullOrEmpty()) {
+            // v1.0.53 (§1.6.45) TASK B.6: this used to `return` silently, which made the
+            // attempt indistinguishable from a connect that had been issued: nothing
+            // failed, nothing was dialled, and the controller waited out the full
+            // per-attempt budget before calling it TIMED_OUT. That billed a data defect
+            // to the server and recorded a wedge against it.
+            //
+            // The flag is read by awaitArmedOutcome BEFORE it waits, so the attempt ends
+            // here, as an ordinary attempt failure with its own outcome. No exception is
+            // thrown: a throw would take the controller's generic catch and run a
+            // teardown for a tunnel this attempt never started.
+            //
+            // Production should not reach this line at all — TASK A gates OpenVPN
+            // usability on `openVpnConfigAvailable` — so reaching it is worth a warning.
+            lastMissingConfig = true
+            Log.w(
+                TAG,
+                "No OpenVPN config payload for ${conn.hostName} " +
+                        "(useUdp=$useUdp); reporting MISSING_CONFIG instead of waiting",
+            )
+            return
+        }
+        try {
+            val cp = ConfigParser()
+            cp.parseConfig(InputStreamReader(ByteArrayInputStream(data.toByteArray())))
+            val profile = cp.convertProfile()
+            if (profile.mServerIdentityWarning) {
+                Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
+            }
+            profile.mName = conn.getName(useUdp)
+            // v1.0.88: same repair as the manual path in DetailActivity — a
+            // VPN Gate profile is certificate-only until `auth-user-pass` is
+            // enabled, and a certificate-only profile is rejected with
+            // AUTH_FAILED before tun0 exists.
+            if (OpenVpnAuthDefaults.applyIfMissing(profile)) {
+                Log.i(TAG, "Enabled VPN Gate user/password auth for ${conn.hostName}")
+            }
+            profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
+            SplitRoutingSettings.applyOpenVpn(dataUtil, context)
+            vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile)
+            profile.mOverrideDNS = true
+            profile.mDNS1 = resolvePrimaryDns()
+            profile.mDNS2 = resolveSecondaryDns()
+            ProfileManager.setTemporaryProfile(context, profile)
+            VPNLaunchHelper.startOpenVpn(profile, context, null, true)
+            dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
+            dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
+            dataUtil.lastVPNConnection = conn
+        } catch (e: Exception) {
+            Log.e(TAG, "OpenVPN profile build failed", e)
+        }
+    }
+
+    private fun connectSstp(conn: VPNGateConnection, resolvedAddress: String? = null) {
+        if (VpnService.prepare(context) != null) {
+            Log.w(TAG, "VPN permission not granted; cannot connect in background")
+            throw AutoModeController.VpnPermissionMissingException()
+        }
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        prefs.edit()
+            .putString(OscPrefKey.HOME_HOSTNAME.toString(), conn.calculateHostName)
+            .putString(OscPrefKey.HOME_COUNTRY.toString(), conn.countryShort?.uppercase() ?: "")
+            .putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
+            .putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
+            .putString(OscPrefKey.SSL_PORT.toString(), conn.sstpConnectPort.toString())
+            // v1.0.87: written on EVERY SSTP connect, including the empty value,
+            // so a stale address from a previous server can never be dialled.
+            .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
+            .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), emptySet())
+            .apply()
+        SplitRoutingSettings.applySstp(dataUtil, context)
+        SstpVpnService.notificationTargetActivity =
+            vn.unlimit.vpngate.activities.MainActivity::class.java
+        NotificationPolicy.applyNotificationPreferences(dataUtil, context)
+        val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT)
+        startForegroundCompatible(intent, SstpVpnService::class.java)
+        dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
+        dataUtil.lastVPNConnection = conn
+    }
+
+    private fun startService(action: String, service: Class<*>, teardownAttemptId: Int = 0) {
+        val intent = Intent(context, service).setAction(action)
+        // Stage 2F-F.28AD-B: stamp the teardown identity onto the request, so the service
+        // reports the teardown this caller is waiting for rather than allocating a second,
+        // different identity. Only a positive id is stamped; other callers are unaffected.
+        if (teardownAttemptId > 0) {
+            intent.putExtra(
+                SoftEtherVpnService.EXTRA_TEARDOWN_ATTEMPT_ID,
+                teardownAttemptId,
+            )
+        }
+        // A DISCONNECT intent makes each service stop itself without ever
+        // calling startForeground(). Sending that through
+        // startForegroundService() on Android O+ therefore trips
+        // ForegroundServiceDidNotStartInTimeException and kills the app — and
+        // this path runs on every failed server attempt, not only a manual
+        // disconnect. Teardown intents are plain background work, so a normal
+        // start is both correct and sufficient.
+        val isTeardown = action == SoftEtherVpnService.ACTION_DISCONNECT ||
+                action == OpenVPNService.DISCONNECT_VPN ||
+                action == ACTION_VPN_DISCONNECT
+        if (isTeardown || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            // BLOCK v1.0.80: on Android 12+ this throws
+            // BackgroundServiceStartNotAllowedException when the app is in the
+            // background — recorded in the device dropbox (2026-11-01 07:26, the
+            // app backgrounded overnight while Auto Mode tried to dispatch a
+            // teardown). A stop is background-safe, and both VPN services run
+            // their full teardown in onDestroy(), so stopService() is the
+            // correct fallback: the disconnect still happens.
+            try {
+                context.startService(intent)
+            } catch (e: IllegalStateException) {
+                Log.w(
+                    TAG,
+                    "background startService refused; falling back to stopService (${e.message})",
+                )
+                try {
+                    context.stopService(intent)
+                } catch (inner: Exception) {
+                    Log.e(TAG, "stopService fallback also failed", inner)
+                }
+            }
+        } else {
+            startForegroundCompatible(intent, service)
+        }
+    }
+
+    private fun startForegroundCompatible(intent: Intent, service: Class<*>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+    }
+
+    private fun resolvePrimaryDns(): String = when {
+        // v1.0.54 (§1.6.47) PART 2.2: Block-Ads DNS branch removed with the
+        // setting; Custom DNS is the only override.
+        dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
+            dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, "9.9.9.9") ?: "9.9.9.9"
+        else -> "9.9.9.9"
+    }
+
+    private fun resolveSecondaryDns(): String = when {
+        dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
+            dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, "149.112.112.112")?.takeIf { it.isNotEmpty() }
+                ?: "149.112.112.112"
+        else -> "149.112.112.112"
+    }
+}
+
+/**
+ * v1.0.53 (§1.6.45) TASK B.6: what one Auto Connect attempt outcome *means*, for the
+ * developer log.
+ *
+ * The names describe a cause, not a state, because the point of the line is to let a
+ * device log be read without the controller's internal vocabulary. The mapping is
+ * deliberately lossy in exactly one place — see
+ * [AndroidConnectionAdapter.logClassification] for why the stack's finer distinctions
+ * (refused port / TLS / protocol / auth) cannot be recovered at this seam.
+ */
+internal enum class AutoConnectAttemptClass {
+    /** A verified tunnel came up. */
+    CONNECTED,
+
+    /**
+     * The START was refused: this application's own previous native operation still
+     * held the process-wide slot, so the server was never contacted. Says nothing
+     * about the endpoint.
+     */
+    REFUSED_START,
+
+    /**
+     * The budget expired with no verdict. A silent or filtered endpoint looks exactly
+     * like a dead one, so this is "no answer", not "proven dead".
+     */
+    TIMEOUT_NO_VERDICT,
+
+    /**
+     * The stack delivered a terminal failure: refused port, rejected TLS handshake,
+     * an answer to the VPNCONNECT watermark that is not a SoftEther Hello, or an auth
+     * rejection. These are one class here because the watcher does not forward the
+     * stack's message to this seam.
+     */
+    ENDPOINT_REJECTED,
+
+    /**
+     * The protocol had no data to dial (an OpenVPN server with no `.ovpn` bytes).
+     * A defect in the data, never in the endpoint.
+     */
+    MISSING_CONFIG,
+}
+
+/** The one mapping from an armed outcome to its logged class. Pure and exhaustive. */
+internal fun classifyAttempt(
+    outcome: AutoModeController.AttemptOutcome,
+): AutoConnectAttemptClass = when (outcome) {
+    AutoModeController.AttemptOutcome.TUNNEL_UP -> AutoConnectAttemptClass.CONNECTED
+    AutoModeController.AttemptOutcome.NATIVE_BUSY -> AutoConnectAttemptClass.REFUSED_START
+    AutoModeController.AttemptOutcome.TIMED_OUT -> AutoConnectAttemptClass.TIMEOUT_NO_VERDICT
+    AutoModeController.AttemptOutcome.NATIVE_ERROR -> AutoConnectAttemptClass.ENDPOINT_REJECTED
+    AutoModeController.AttemptOutcome.MISSING_CONFIG -> AutoConnectAttemptClass.MISSING_CONFIG
+}

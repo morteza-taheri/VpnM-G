@@ -1,0 +1,554 @@
+<resources>
+    <string name="app_name" translatable="false">VpnM</string>
+    <string name="auto_mode_random_server">Random Server</string>
+    <string name="home">Server List</string>
+    <string name="paid_server">Paid Server</string>
+    <string name="navigation_drawer_open">Open drawer</string>
+    <string name="navigation_drawer_close">Close drawer</string>
+    <string name="search">Search</string>
+    <string name="sort">Sort</string>
+    <string name="filter">Filter</string>
+    <string name="filter_server_protocol">Show servers supporting</string>
+    <string name="filter_protocol_match_hint">A server is shown when it supports at least one selected protocol.</string>
+    <string name="filter_ping_label">Ping (ms)</string>
+    <string name="filter_speed_label">Speed (Mbps)</string>
+    <string name="filter_sessions_label">Active sessions (count)</string>
+    <string name="reset">Reset</string>
+    <string name="show_tcp_server">TCP Server</string>
+    <string name="show_udp_server">UDP Server</string>
+    <string name="show_l2tp_server">L2TP Server</string>
+    <string name="show_sstp_server">MS-SSTP Server</string>
+    <string name="show_softether_server">SoftEther SSL-VPN Server</string>
+    <string name="must_check_at_least_1_protocol">You must check at least 1 server protocol to continue</string>
+    <string-array name="number_filter_operator">
+        <item>equal (=)</item>
+        <item>greater than (&gt;)</item>
+        <item>greater or equal (&gt;=)</item>
+        <item>less than (&lt;)</item>
+        <item>less than or equal (&lt;=)</item>
+    </string-array>
+    <string name="operator_equal" translatable="false">=</string>
+    <string name="operator_greater" translatable="false">&gt;</string>
+    <string name="operator_greater_equal" translatable="false">&gt;=</string>
+    <string name="operator_less" translatable="false">&lt;</string>
+    <string name="operator_less_equal" translatable="false">&lt;=</string>
+    <string name="about">About</string>
+    <string name="setting">Setting</string>
+    <string name="help">Help</string>
+    <string name="speed">Speed</string>
+    <string name="speed_unit" translatable="false">Mb/s</string>
+    <string name="ping_unit" translatable="false">ms</string>
+    <string name="hostname">Hostname</string>
+    <string name="score">Score</string>
+    <string name="score_short">Score</string>
+    <string name="go_back">Go back</string>
+    <string name="l2tp_end_point">Server / endpoint</string>
+    <string name="l2tp_connect">Connect via L2TP</string>
+    <string name="openvpn_over_tcp">OpenVPN over TCP</string>
+    <string name="openvpn_over_udp">OpenVPN over UDP</string>
+    <string name="softether_over_tcp">SoftEther SSL-VPN over TCP</string>
+    <string name="softether_over_udp">SoftEther SSL-VPN over UDP</string>
+    <string name="connect_use_ms_sstp">Connect via MS-SSTP</string>
+    <string name="vpn_protocol_selection_title">Select VPN protocol</string>
+    <string name="operator_message_title">Message from server operator</string>
+    <string name="connect_use">Use</string>
+    <string name="connect_use_tcp">TCP</string>
+    <string name="connect_use_udp">UDP</string>
+    <string name="ping">Ping</string>
+    <string name="session">Session</string>
+    <string name="max_session">Max Session</string>
+    <string name="domain">Domain</string>
+    <string name="ipv6">IPv6</string>
+    <string name="good">Good</string>
+    <string name="medium">Normal</string>
+    <string name="full">Full</string>
+    <string name="uptime">Uptime</string>
+    <string name="owner">Owner</string>
+    <string name="tcp_port" translatable="false">TCP</string>
+    <string name="udp_port" translatable="false">UDP</string>
+    <string name="l2tp_support">L2TP Support</string>
+    <string name="l2tp_supported">Yes</string>
+    <string name="sstp_support">MS-SSTP Support</string>
+    <string name="ms_sstp">MS-SSTP</string>
+    <string name="days">days</string>
+    <string name="hours">hours</string>
+    <string name="minutes">minutes</string>
+    <string name="seconds">seconds</string>
+    <string name="cancel_connection">Disconnect</string>
+    <string name="pauseVPN">Pause VPN</string>
+    <string name="resumevpn">Resume VPN</string>
+    <string name="state_connected">Connected</string>
+    <string name="connection_error">Error when trying get data from server. Tap to try again!</string>
+    <string name="no_network">Your device is not connect to any network\nPlease connect any wifi or enable mobile data to continue</string>
+    <string name="loading_text">App is fetching data from server\nPlease wait in a moment</string>
+    <string name="search_hint">Country, IP, Hostname, Operator</string>
+    <string name="to_top">Back to top</string>
+    <string name="country">Country</string>
+    <string name="sort_property">Sort by</string>
+    <string name="sort_default_order">Default order (no sorting)</string>
+    <string name="sort_direction_hint">Ascending: low to high · Descending: high to low</string>
+    <string name="sort_type">Sort type</string>
+    <string name="sort_asc">Ascending</string>
+    <string name="sort_desc">Descending</string>
+    <string name="apply">Apply</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="feature_not_available">You can\'t do this action at this moment</string>
+    <!--- Settings -->
+    <string name="enable_notification_speed">Enable speed/statistics in notification</string>
+    <string name="setting_disconnect_notifications">Disconnect and error alerts</string>
+    <string name="setting_disconnect_notifications_hint">Show an alert after an unexpected disconnect or VPN error. Off by default; the required VPN foreground notification remains visible while connected.</string>
+    <string name="setting_auto_mode_progress_notification">Auto Mode progress notification</string>
+    <string name="setting_auto_mode_progress_notification_hint">Show server scanning and connection attempts. Disabled by default; the VPN foreground notification remains visible while connected.</string>
+    <string name="setting_startup_screen">Startup screen</string>
+    <string-array name="startup_screen">
+        <item>List screen</item>
+        <item>Status screen</item>
+    </string-array>
+    <string name="setting_startup_screen_subtitle">Choose startup screen after app start with at least connection success.\nIf no connection success before list screen always display.\nStartup screen also display when tap to notification.</string>
+    <string name="enable_notification_speed_hint">Display speed/statistics in notification. If turn off only connect status display in notification and battery usage may fewer.</string>
+    <string name="setting_cache_label">Cache</string>
+    <string name="setting_cache_clear">Clear now</string>
+    <string name="setting_clear_cache_success">Clear cache success</string>
+    <string name="setting_clear_cache_error">Some thing when wrong. Cache can\'t clear</string>
+    <string name="startup_screen_auto">Auto Connect screen</string>
+    <string name="startup_screen_list">List screen</string>
+    <string name="startup_screen_status">Status screen</string>
+    <string name="setting_developer_mode_label">Developer Mode (logging)</string>
+    <string name="setting_developer_mode_summary">Keep diagnostic logs enabled for troubleshooting. Turn off for maximum speed.</string>
+    <string name="setting_wifi_ssid_history_title">Server history</string>
+    <string name="setting_wifi_ssid_history_label">Record Wi-Fi network names</string>
+    <string name="setting_wifi_ssid_history_summary">Save the connected Wi-Fi name with server history on this device only.</string>
+    <string name="setting_wifi_ssid_consent_title">Allow Wi-Fi name recording?</string>
+    <string name="setting_wifi_ssid_consent_message">VpnM saves the connected Wi-Fi name with local server history. Android requires Location permission to show this name. VpnM does not collect geographic location. The Wi-Fi name stays in the app database on this device and is not sent to any server. You can disable this option at any time.</string>
+    <string name="setting_language_label">Language</string>
+    <string name="setting_language_system">System default</string>
+    <string name="setting_theme_label">Theme</string>
+    <string name="setting_theme_system">System default</string>
+    <string name="setting_theme_light">Light</string>
+    <string name="setting_theme_dark">Dark</string>
+    <string name="setting_theme_subtitle">Choose the app appearance. Light and Dark styles follow this theme.</string>
+    <string name="setting_excluded_apps_label">Excluded apps</string>
+    <string name="excluded_apps_count_none">None</string>
+    <string name="excluded_apps_count">%1$d excluded</string>
+    <string name="press_back_again_to_exit">Please click BACK again to exit</string>
+    <!-- Detail -->
+    <string name="total_user">Total user</string>
+    <string name="total_traffic">Total traffic</string>
+    <string name="log_type">Log type</string>
+    <string name="connect_to_this_server">Connect to this server</string>
+    <string name="install_openvpn">Install OpenVPN Connect</string>
+    <string name="save_config_file">Save OpenVPN config file</string>
+    <string name="saved_ovpn_file_in">Saved ovpn file in %1$s. Import to OpenVPN Connect to use it</string>
+    <string name="connect_via_l2tp">Connect via L2TP VPN</string>
+    <string name="connect_via_sstp">Connect via MS-SSTP</string>
+    <string name="connect_use_protocol">Connect use protocol:</string>
+    <string name="retry_connect">Retry connect</string>
+    <string name="vpn_auth_failure">Auth failure</string>
+    <string name="connecting">Connecting…</string>
+    <string name="sstp_connecting">Connecting MS-SSTP…</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="disconnect_sstp">Disconnect MS-SSTP</string>
+    <string name="cancel_sstp">Cancel MS-SSTP</string>
+    <string name="disconnecting">Disconnecting…</string>
+    <string name="sstp_disconnecting">Disconnecting MS-SSTP…</string>
+    <string name="sstp_disconnected">Disconnected MS-SSTP</string>
+    <string name="sstp_connected">Connected MS-SSTP with IP: %1$s</string>
+    <string name="sstp_disconnected_by_error">Disconnected MS-SSTP because of error or by outside problem</string>
+    <string name="canceled">Canceled</string>
+    <string name="copy_ip">Copy IP to clipboard</string>
+    <string name="copy_hostname">Copy HostName to clipboard</string>
+    <string name="copied">Copied</string>
+    <string name="copy_label">Copy</string>
+    <string name="collector_debug_source">Debug collector info</string>
+    <string name="collector_debug_title">Collector debug</string>
+    <string name="collector_debug_dump">Provenance</string>
+    <string name="collector_debug_raw_html">Raw HTML</string>
+    <string name="collector_debug_raw_api">Raw API</string>
+    <string name="collector_debug_unavailable">Provenance unavailable — refresh the server list first</string>
+    <string name="collector_debug_raw_unavailable">Raw capture unavailable for this refresh</string>
+    <string name="connecting_use_protocol">Connecting to VPN server use [%1$s] protocol.</string>
+    <!--VPN String -->
+    <string name="unknown_state">Unknown</string>
+    <string name="state_user_vpn_permission" translatable="false">Waiting for user permission to use VPN API</string>
+    <string name="check_ip">Check your current public IP</string>
+    <string name="about_html">%1$s is a free, open-source multi-protocol VPN client for Android. It combines a native SoftEther implementation with support for other widely used VPN protocols and public VPN Gate relays, as well as private VPN servers.</string>
+    <string name="about_protocols_title">Supported protocols</string>
+    <string name="about_protocols_summary">Native SoftEther TCP/UDP • OpenVPN TCP/UDP • Microsoft SSTP • Legacy L2TP/IPsec</string>
+    <string name="about_features_title">Designed for flexible VPN connections</string>
+    <string name="about_features_summary">Browse public VPN Gate relays, connect to private servers, keep a local server list, manage manual entries, and route selected apps through the VPN.</string>
+    <string name="about_auto_mode_title">Auto Mode</string>
+    <string name="about_auto_mode_summary">Auto Mode follows your enabled protocol order and temporarily cools down servers that repeatedly drop shortly after connecting. OpenVPN is considered only when its profile is already stored on the device; missing profiles are not downloaded during automatic scanning.</string>
+    <string name="about_server_sources_title">Server discovery and bootstrap</string>
+    <string name="about_server_sources_summary">The server collector uses VPN Gate web and API sources with validation and mirror support. Emergency CSV sources are used only to bootstrap an empty local server list, never as a routine fallback when saved servers already exist.</string>
+    <string name="about_csv_title">Manual server and CSV tools</string>
+    <string name="about_csv_summary">Add private server entries, import the app CSV and VPN Gate API CSV formats by pasting text or choosing a file, and export an individual server from its long-press actions. TCP and UDP port fields are kept separate. Imports are size- and row-limited.</string>
+    <string name="about_android_compatibility_title">Android compatibility</string>
+    <string name="about_android_compatibility_summary">L2TP/IPsec depends on the legacy Android VPN implementation and is unavailable on Android 13 and later. SoftEther, OpenVPN and SSTP are the recommended alternatives.</string>
+    <string name="about_development">Development</string>
+    <string name="about_author_label">Developed and maintained by</string>
+    <string name="about_author_name" translatable="false">Morteza Taheri</string>
+    <string name="about_author_email" translatable="false">morteza.taheri@live.com</string>
+    <string name="about_author_github" translatable="false">https://github.com/morteza-taheri</string>
+    <string name="about_source_title">Source code</string>
+    <string name="about_source_description">This project is open source and released under the GPLv3 license. Contributions, bug reports and pull requests are welcome on GitHub.</string>
+    <string name="about_source_link" translatable="false">https://github.com/morteza-taheri/VpnM</string>
+    <string name="about_copyright" translatable="false">© 2026 Morteza Taheri</string>
+    <string name="license_html">%1$s is under GPLv3 LICENSE. It means if you use this project or a part of this project in your project it must be open source. This project uses other open source projects as libraries, detail below.</string>
+    <string name="vpn_gate_link" translatable="false">https://www.vpngate.net/en/</string>
+    <string name="version">Version:</string>
+    <string name="license_label" translatable="false">OpenVPN for Android (GPLv2)</string>
+    <string name="license_link" translatable="false">https://github.com/schwabe/ics-openvpn/blob/master/doc/LICENSE.txt</string>
+    <string name="license_glide_label" translatable="false">glide (Apache License, Version 2.0)</string>
+    <string name="license_glide_link" translatable="false">https://github.com/bumptech/glide/blob/master/LICENSE</string>
+    <string name="license_sstp_label" translatable="false">Open SSTP Client for Android (MIT)</string>
+    <string name="license_sstp_link" translatable="false">https://github.com/kittoku/Open-SSTP-Client/blob/main/LICENSE</string>
+    <string name="license_softether_label" translatable="false">SoftEther-Android-Module (Apache License, Version 2.0)</string>
+    <string name="license_softether_link" translatable="false">https://github.com/hoang-rio/SoftEther-Android-Module/blob/main/LICENSE</string>
+    <string name="license">License</string>
+    <string name="operator_message">Operator message</string>
+    <string name="hide_op_message_5time">Hide all message next 5 connect time</string>
+    <string name="close">Close</string>
+    <string name="name_hint">Your name. Minimum %1$d character</string>
+    <string name="content_hint">What you need help?\nMinimum %1$d character</string>
+    <string name="btn_send">Send</string>
+    <string name="name_error_message">Name must be longer than %1$d character</string>
+    <string name="content_error_message">Content must be longer than %1$d character</string>
+    <string name="uploaded_data">Uploaded</string>
+    <string name="downloaded_data">Downloaded</string>
+    <string name="help_request_from">[VPN]Help request from: </string>
+    <string name="send_email">Send email</string>
+    <string name="email_error_fix">Please check correct error first</string>
+    <string name="error_load_profile">Error load VPN profile</string>
+    <string name="downloading_openvpn_profile">Downloading OpenVPN profile…</string>
+    <string name="traffic_session">Session traffic</string>
+    <string name="clear_statistics">Clear statistics</string>
+    <string name="get_pro_version">Get Pro version</string>
+    <string name="status">Status</string>
+    <string name="tap_to_disconnect">Tap button to disconnect from %1$s</string>
+    <string name="tap_to_connect_last">Not connected — start a tunnel from Auto Mode (%1$s)</string>
+    <string name="connected_to">Connected to %1$s</string>
+    <string name="no_last_vpn_server">Please select a VPN Server from home to connect first</string>
+    <string name="connect_one_warning">You need connect to at least one VPN Server before access this function</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="feature_available_in_pro">This feature only available in Pro version</string>
+    <string name="setting_apply_on_next_connection_time">This setting will apply on next connection time</string>
+    <string name="dns_setting_label">Use custom DNS</string>
+    <string name="dns_setting_hint">Use custom DNS when connected to VPN Server instead of default Google DNS (8.8.8.8/8.8.4.4).</string>
+    <string name="dns_ip_1" translatable="false">DNS 1</string>
+    <string name="dns_ip_2">DNS 2 (optional)</string>
+    <string name="dns_ip_1_hint" translatable="false">8.8.8.8</string>
+    <string name="dns_ip_2_hint" translatable="false">8.8.4.4</string>
+    <!-- Custom DNS presets -->
+    <string name="dns_preset_label">DNS Preset</string>
+    <string name="dns_preset_google">Google</string>
+    <string name="dns_preset_cloudflare">Cloudflare</string>
+    <string name="dns_preset_shecan">Shecan</string>
+    <string name="dns_preset_quad9">Quad9</string>
+    <string name="dns_preset_custom">Custom</string>
+    <string name="dns_invalid_ip">Invalid IP address</string>
+    <string name="use_domain_label">Use domain to connect</string>
+    <string name="use_domain_hint">Use domain .opengw.net to connect to VPN Server instead of Server IP Address</string>
+    <string name="empty_search_result">No sever found with keyword \"%1$s\"</string>
+    <string name="empty_filter_result">No sever found current filter</string>
+    <string name="no_server_available">No servers available. Please refresh the server list.</string>
+    <string name="refresh">Refresh</string>
+    <string name="refresh_servers">Refresh Servers</string>
+    <string name="update_server_list_first">Server list is empty. Please update the server list first.</string>
+    <!-- L2TPConnect -->
+    <string name="l2tp_connect_title">Connect to \"%1$s\" via L2TP/IPSec</string>
+    <string name="l2tp_connect_hint">To connect to server \"%1$s\" via L2TP/IPSec VPN. Please follow several step bellow</string>
+    <string name="l2tp_connect_add">1. Add new VPN Connection in VPN Setting like this</string>
+    <string name="l2tp_tap_to_connect">2. Tap to created VPN Connection to connect</string>
+    <!-- Auto Mode -->
+    <string name="auto_mode">Auto Mode</string>
+    <string name="setting_auto_protocol_priority_label">Auto Connect Protocol Priority</string>
+    <string name="setting_auto_protocol_priority_hint">Enable protocols and order them; Auto Connect tries them top-down on each server.</string>
+    <string name="setting_auto_protocol_priority_default">None enabled</string>
+    <string name="setting_auto_protocol_priority_rank">Priority #%1$d</string>
+    <string name="setting_auto_timeout_label">Auto Mode Timeout per Protocol</string>
+    <string name="setting_auto_timeout_subtitle">One total budget per server, shared across its enabled protocols.</string>
+    <!-- v1.0.88: how many times Auto Mode may re-dial one server before it
+         moves on to the next candidate. The value format is deliberately
+         "Up to %1$d" rather than a pluralised "N attempts" so it stays
+         grammatical for every value in 1..10 in all three locales. -->
+    <string name="setting_auto_max_attempts_label">Reconnect Attempts per Protocol</string>
+    <string name="setting_auto_max_attempts_subtitle">After this many unexpected disconnects on one server/protocol pair, Auto Mode skips that protocol and tries the next enabled protocol.</string>
+    <string name="setting_auto_max_attempts_value">Up to %1$d</string>
+    <string name="setting_auto_reconnect_label">Auto-Reconnect in Auto Mode</string>
+    <string name="setting_auto_reconnect_hint">Automatically try to reconnect after an unexpected disconnect while Auto Mode is active.</string>
+    <string name="error_collector_all_paths_failed">Server-list update failed on every path — keeping the saved list</string>
+    <string name="error_collector_deadline_exceeded">Server-list update timed out — keeping the saved list</string>
+    <string name="error_reconnect_limit">Reconnect limit reached — stopping</string>
+    <string name="setting_softether_max_connections_label">SoftEther Max Connections</string>
+    <string name="setting_softether_max_connections_value">%1$d connections</string>
+    <string name="auto_mode_state_disconnected">Disconnected</string>
+    <string name="auto_mode_state_connecting">Connecting…</string>
+    <string name="auto_mode_state_connected">Connected</string>
+    <string name="auto_mode_state_error">Error</string>
+    <string name="auto_mode_attempt_progress">Attempting server %1$d of %2$d</string>
+    <string name="auto_mode_attempt_n_of_m">Attempt: %1$d / %2$d</string>
+    <string name="auto_mode_server_name">Server: %1$s</string>
+    <string name="auto_mode_server_ip">IP: %1$s</string>
+    <string name="auto_mode_server_protocol">Protocol: %1$s</string>
+    <string name="auto_mode_server_speed">Speed: %1$d Mbps</string>
+    <string name="auto_mode_server_ping">Ping: %1$d ms</string>
+    <string name="language_pick_title">Choose your language</string>
+    <string name="language_pick_subtitle">You can change this later in Settings</string>
+    <string name="language_persian">فارسی</string>
+    <string name="language_english">English</string>
+    <string name="language_system_default">Use device language</string>
+    <string name="auto_mode_go_to_server_list">Go to server list</string>
+    <string name="auto_mode_error_no_enabled_protocol">No protocol is enabled. Turn on at least one protocol in Auto Connect Protocol Priority.</string>
+    <string name="auto_mode_error_no_server">Could not connect to any available server.</string>
+    <string name="auto_mode_error_generic">Auto Mode failed. Tap to try again.</string>
+    <string name="auto_mode_error_vpn_permission">VPN permission is required for Auto Mode. Please allow it and try again.</string>
+    <string name="auto_mode_error_no_network">No network available. Turn on Wi-Fi or mobile data and try again.</string>
+    <string name="auto_mode_try_next_server">Try next server</string>
+    <string name="auto_mode_log_title">Log</string>
+    <string name="auto_mode_log_copy">Copy</string>
+    <string name="auto_mode_log_clear">Clear</string>
+    <string name="auto_mode_log_empty">Module output will appear here when Auto Mode connects.</string>
+    <string name="auto_mode_notification_title">Auto Mode</string>
+    <string name="auto_mode_notification_connecting">Connecting to %1$s (%2$d/%3$d)…</string>
+    <string name="auto_mode_notification_connected">Connected to %1$s via %2$s</string>
+    <string name="auto_mode_log_copied">Log copied to clipboard</string>
+    <string name="auto_mode_tap_to_connect">Tap to connect</string>
+    <string name="auto_mode_tap_to_disconnect">Tap to disconnect</string>
+    <string name="auto_mode_tap_to_stop">Tap to cancel</string>
+    <string name="auto_mode_tap_to_retry">Tap to retry</string>
+    <string name="auto_mode_permission_battery_title">Background Battery Optimization</string>
+    <string name="auto_mode_permission_battery_desc">To ensure the VPN remains connected without being stopped by Android in the background, please disable battery optimization.</string>
+    <string name="auto_mode_permission_battery_allow">Configure</string>
+    <string name="auto_mode_permission_battery_skip">Later</string>
+    <!-- BLOCK v1.0.75 (D-3): the Auto Mode status answers WHY the tunnel is up.
+         The origin label replaces the old "Connected (manual)" placeholder with
+         the three real origins; unused legacy subtitles removed. -->
+    <string name="automode_origin_auto_connect">Started by Auto Connect</string>
+    <string name="automode_origin_auto_reconnect">Reconnected automatically (Auto-Reconnect)</string>
+    <string name="automode_origin_manual">Connected manually</string>
+    <string name="auto_mode_error_no_more_untried">No more untried servers in this session — every server has been tried. Disconnect or add servers and try again.</string>
+    <string name="title_home">Server List</string>
+    <string name="server_list_count">%1$d servers</string>
+    <string name="server_list_last_updated">Last updated: %1$s</string>
+    <string name="server_list_never_updated">Not updated yet</string>
+    <!-- Server list quick reachability test -->
+    <string name="server_test_action">Quick test reachable servers</string>
+    <string name="server_test_progress">Testing %1$d / %2$d…</string>
+    <string name="server_test_result">Reachable: %1$d / %2$d</string>
+    <string name="reachability_reachable">%1$d ms</string>
+    <string name="reachability_unreachable">Blocked</string>
+    <string name="server_active_connected">Connected</string>
+    <string name="server_active_connecting">Connecting…</string>
+    <string name="sort_reachability">Quick test (reachable first)</string>
+    <string name="filter_only_reachable">Only servers reachable in the quick test</string>
+    <string name="empty_reachable_filter_result">No reachable server from the last quick test. Run the test from the list toolbar.</string>
+
+    <string name="title_servers">Servers</string>
+    <string name="title_free_server">Free Server</string>
+    <string name="title_personal">Personal</string>
+    <!-- Login screen -->
+    <string name="default_loading_text">Loading…</string>
+    <!-- Sign up screen -->
+    <!-- Activate screen -->
+    <!-- Forgot pass screen -->
+    <!-- Reset pass screen -->
+    <!-- Home screen -->
+    <string name="usage_chart">Usage chart</string>
+    <string name="session_list">Session list</string>
+    <array name="chart_type">
+        <item>Hourly</item>
+        <item>Daily</item>
+        <item>Monthly</item>
+    </array>
+    <string name="you_have_not_any_connected_session">You have not any connected session.</string>
+    <!-- Personal -->
+    <!-- Notification setting -->
+    <!-- Change pass -->
+    <!-- Profile -->
+    <!-- Check app install source error message -->
+    <!-- Exclude Apps -->
+    <string name="app_icon">App icon</string>
+    <string name="add_apps_to_exclude">Add Apps to Exclude</string>
+    <string name="exclude_app_description">Selected apps will bypass the VPN tunnel and use your regular internet connection</string>
+    <!-- Excluded Apps sheet: section headers splitting the list by app origin (§8). -->
+    <string name="excluded_apps_section_user">User apps</string>
+    <string name="excluded_apps_section_system">System apps</string>
+    <string name="search_apps_hint">Search apps...</string>
+    <string name="exclude_apps_text">Excluding %d app(s) from VPN</string>
+    <string name="apps_updated_successfully">Apps updated successfully</string>
+    <string name="vpn_restarted_for_settings">VPN restarted for new settings.</string>
+    <string name="error_saving_apps">Error saving apps</string>
+    <string name="error_opening_app_selection">Error opening app selection</string>
+    <!-- VPN Protocol Selection Dialog -->
+    <string name="select_vpn_protocol">Select VPN Protocol</string>
+    <string name="available_protocols">Available Protocols</string>
+    <string name="openvpn_tcp">OpenVPN (TCP)</string>
+    <string name="openvpn_udp">OpenVPN (UDP)</string>
+    <string name="softether_vpn_tcp">SoftEther VPN (TCP)</string>
+    <string name="softether_vpn_udp">SoftEther VPN (UDP)</string>
+    <string name="softether_vpn_udp_natt">SoftEther VPN (UDP - NAT-T)</string>
+    <string name="protocol_available_port">Available on port %1$d</string>
+    <string name="protocol_available_default_port">Available on TCP %1$d (default)</string>
+    <string name="protocol_supported_port_unknown">Supported — port unknown</string>
+    <string name="protocol_not_available">Not available</string>
+    <string name="softether_available">SSL-VPN Protocol</string>
+    <string name="softether_not_available">Not available</string>
+    <string name="openvpn_tcp_not_available">OpenVPN TCP is not available for this server</string>
+    <string name="openvpn_udp_not_available">OpenVPN UDP is not available for this server</string>
+    <string name="softether_not_available_toast">SoftEther is not available for this server</string>
+    <string name="connecting_softether">Connecting SoftEther…</string>
+    <string name="disconnect_softether">Disconnect SoftEther</string>
+    <string name="cancel_softether">Cancel SoftEther</string>
+    <string name="softether_connected">Connected SoftEther with IP: %1$s</string>
+    <string name="softether_disconnected">Disconnected SoftEther</string>
+    <string name="softether_disconnected_by_error">Disconnected SoftEther because of error</string>
+    <string name="vpn_permission_denied">VPN permission denied</string>
+    <string name="softether_connecting">Connecting SoftEther…</string>
+    <string name="softether_tls_handshake">Establishing SoftEther TLS handshake…</string>
+    <string name="softether_protocol_handshake">Negotiating SoftEther protocol…</string>
+    <string name="softether_authenticating">Authenticating SoftEther session…</string>
+    <string name="softether_session_setup">Establishing SoftEther session…</string>
+    <string name="softether_disconnecting">Disconnecting SoftEther…</string>
+    <string name="error_unknown">An unknown error occurred. Please try again.</string>
+    <!-- Scheduled server list refresh interval (1–24 hours, default 12). -->
+    <string name="setting_server_update_timeout_label">Server List Update Timeout</string>
+    <string name="setting_server_update_timeout_subtitle">Maximum time allowed for one refresh. Increase it on slow or filtered networks.</string>
+    <string name="setting_download_vpn_gate_csv">Download VPN Gate CSV</string>
+    <string name="setting_exclude_russia">Exclude Russian servers</string>
+    <string name="setting_exclude_russia_hint">Enabled by default. Russian servers are removed from the retained list during updates.</string>
+    <string name="setting_download_vpn_gate_csv_hint">Also fetch the official CSV feed and merge its data. Off keeps the faster HTML-primary update.</string>
+    <string name="setting_server_update_timeout_value">%1$d seconds</string>
+    <string name="setting_server_update_interval_label">Server List Update Interval</string>
+    <string name="setting_server_update_interval_subtitle">How often the server list refreshes on its own. You can always update it manually.</string>
+    <string name="setting_server_update_interval_hours">Every %1$d hours</string>
+    <string name="setting_server_update_interval_1h">Every hour</string>
+    <string name="setting_server_update_interval_24h">Every day</string>
+    <string name="setting_server_update_interval_168h">Every week</string>
+    <!-- Emergency bootstrap sources: used only when no local VPN Gate or enabled manual servers exist. -->
+    <string name="emergency_source_title">Emergency Bootstrap Sources</string>
+    <string name="emergency_source_summary">These sources are used only to build a server list when the local list is empty — for example, on first launch, after all servers are removed, or after app data is cleared. They are not queried during routine update failures when saved servers already exist. The default source is enabled; you can disable it, remove it, or add your own.</string>
+    <string name="emergency_source_empty">No emergency sources configured</string>
+    <string name="emergency_source_url_label">Source URL</string>
+    <string name="emergency_source_label_label">Label (optional)</string>
+    <string name="emergency_source_add">Add source</string>
+    <string name="emergency_source_remove">Remove source</string>
+    <string name="emergency_source_invalid_url">Enter a valid http(s) URL</string>
+
+    <!-- Manual Servers (Z1-IMPL-D, Roadmap §12.5.2 item D). -->
+    <string name="manual_server_remove">Remove server</string>
+    <!-- v1.0.26: shown when a refresh fetched a server list but it was
+         rejected as degraded (it lost the OpenVPN profiles / protocols the
+         stored list has). The stored list is kept, so the screen looks
+         unchanged — without this message the user cannot tell a failed
+         update from a no-op. -->
+    <string name="server_list_update_preserved">Server list could not be updated — stored list preserved</string>
+    <string name="setting_cache_clear_label">Clear cache</string>
+    <string name="setting_cache_clear_subtitle">Removes temporary files only. Your server list, imported servers, emergency sources, excluded apps and settings are kept.</string>
+    <string name="emergency_source_restore_default">Restore default source</string>
+    <string name="emergency_source_default_label">Default</string>
+    <string name="server_pinned_badge">PINNED</string>
+    <string name="manual_server_title">Import servers from CSV</string>
+    <string name="manual_server_summary">Paste CSV text or pick a CSV file. The app recognises its own extended CSV and the original VPN Gate API CSV.</string>
+    <string name="manual_server_empty">No imported servers</string>
+    <string name="manual_server_paste_label">CSV text</string>
+    <string name="manual_server_paste_hint">Paste here, e.g. a CSV file you received in a messenger or an SMS.</string>
+    <string name="manual_server_import_paste">Import</string>
+    <string name="manual_server_import_file">Import CSV file</string>
+    <string name="manual_server_format_help">Accepted formats (detected from the header):\n• App CSV: HostName, IP, schema_version=1.0 and SourceTag are required; SE_TCP_Port / SE_UDP_Port are optional.\n• VPN Gate API CSV: starts with #HostName,IP,Score,Ping,...\nExample (API):\n#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64\npublic-vpn-1.opengw.net,203.0.113.7,100,50,1000000,Japan,JP,10,100,100,1000000,2ip,unknown,</string>
+    <string name="manual_server_result">Imported %1$d, rejected %2$d</string>
+    <string name="manual_server_reject_reasons">Rejected: %1$s</string>
+    <string name="manual_server_too_large">Input is larger than 1 MiB</string>
+    <string name="manual_server_too_many_rows">Too many rows (limit %1$d)</string>
+    <string name="manual_server_unrecognized">Unrecognised CSV: the header must be the app CSV or the VPN Gate API CSV</string>
+    <string name="manual_server_import_failed">Nothing was imported</string>
+    <string name="manual_server_import_error">Import failed</string>
+    <!-- v1.0.71 (REQ-RETENTION-004): shown when the manual-server quota is
+         full. 10% of the total capacity is always reserved for servers
+         obtained from the normal update, so the manual limit is 450 of 500. -->
+    <string name="manual_server_quota_reached">Manual server limit reached. Manually added servers: %1$d of %2$d. Total server-list capacity: %3$d.</string>
+    <!-- BLOCK v1.0.76 — APP UPDATE CHECKER -->
+    <string name="update_check_title">App update</string>
+    <string name="update_check_button">Check for update</string>
+    <string name="update_check_button_subtitle">Installed version: %1$s (%2$d)</string>
+    <string name="update_check_running">Checking…</string>
+    <string name="update_check_up_to_date_title">Up to date</string>
+    <string name="update_check_up_to_date_body">You are running the latest published version (%1$s, build %2$d).</string>
+    <string name="update_check_available_title">A new version is available</string>
+    <string name="update_check_available_body">Version %1$s (build %2$d) has been published. Open the release page to download the new installer.</string>
+    <string name="update_check_open_page">Open release page</string>
+    <string name="update_check_later">Later</string>
+    <string name="update_check_failed_title">Check failed</string>
+    <string name="update_check_failed_body">The update information could not be fetched. Check the internet connection and try again.</string>
+    <string name="update_check_notification_channel">App update notifications</string>
+    <string name="update_check_notification_title">A new version of SoftEthergai is available</string>
+    <string name="update_check_notification_body">Version %1$s has been published. Tap to open the download page.</string>
+    <string name="server_favourite_add">Add to favourites</string>
+    <string name="server_favourite_remove">Remove from favourites</string>
+    <string name="server_favourite_badge">FAVOURITE</string>
+    <string name="server_filter_favourites">Favourites</string>
+    <string name="server_list_update_applied">Server list updated — %1$d fetched, %2$d kept</string>
+    <string name="setting_purge_servers_label">Purge server list</string>
+    <string name="setting_purge_servers_subtitle">Deletes every server except the connected one, with its history</string>
+    <string name="setting_purge_servers_confirm">Delete every server in the list except the one you are connected to, together with all of their history. This cannot be undone.</string>
+    <string name="setting_purge_servers_action">Delete</string>
+    <string name="setting_purge_servers_done">Removed %1$d server(s)</string>
+    <string name="status_now">Right now</string>
+    <string name="status_session">This session</string>
+    <string name="status_today">Today</string>
+    <string name="status_all_time">All time</string>
+    <string name="status_download">Download</string>
+    <string name="status_upload">Upload</string>
+    <string name="status_assigned_ip">Assigned IP</string>
+    <string name="status_state_connected">Connected</string>
+    <string name="status_state_connecting">Connecting</string>
+    <string name="status_state_disconnected">Disconnected</string>
+    <string name="server_list_update_in_progress">An update is already running</string>
+    <string name="server_list_filtered">Filtered: showing %1$d of %2$d</string>
+    <string name="server_list_update_failed">Update failed (%1$s) — the previous list is kept</string>
+    <string name="setting_server_list_cap_label">Server list limit</string>
+    <string name="setting_server_list_cap_value">%1$d servers</string>
+    <string name="setting_server_list_cap_subtitle">Max servers kept. Up to %1$d can be added manually / by import; the rest is rejected with a warning</string>
+    <string name="manual_server_storage_failed">Imported servers could not be saved. Nothing was changed; please retry.</string>
+    <string name="openvpn_server_identity_warning">Warning: this server profile does not verify the identity of the VPN server.</string>
+    <string name="server_delete">Delete server</string>
+    <string name="server_delete_confirm_title">Delete this server?</string>
+    <string name="server_delete_confirm_text">Permanently remove %1$s from the server list. It will not reappear after an update.</string>
+    <string name="server_delete_confirm_action">Delete</string>
+    <string name="server_deleted">Server deleted</string>
+    <string name="server_export_clipboard">Export CSV to clipboard</string>
+    <string name="server_export_file">Export CSV as file</string>
+    <string name="server_export_copied">Server CSV copied to clipboard</string>
+    <string name="server_export_saved">Server CSV saved</string>
+    <string name="server_export_failed">Could not export server CSV</string>
+    <string name="setting_auto_protocol_priority_wifi">Wi-Fi protocol priority</string>
+    <string name="setting_auto_protocol_priority_mobile_data">Mobile data protocol priority</string>
+    <string name="setting_auto_protocol_priority_none">No protocols enabled</string>
+    <string name="setting_split_routing_title">Split routing</string>
+    <string name="setting_split_routing_enabled">Bypass selected IP networks</string>
+    <string name="setting_split_routing_hint">Selected IPv4/IPv6 networks use the device\'s direct connection instead of the VPN. Disabled by default; changes apply on the next connection.</string>
+    <string name="setting_split_routing_cidrs_label">Bypass CIDR list</string>
+    <string name="setting_split_routing_cidrs_hint">Enter one numeric IPv4 or IPv6 CIDR per line. Domain rules and country IP feeds will be added after DNS-aware routing is implemented.</string>
+    <string name="setting_split_routing_too_many">A maximum of 256 CIDR entries is supported.</string>
+    <string name="setting_split_routing_invalid">Invalid IP network: %1$s</string>
+    <string name="setting_split_routing_saved">Split-routing CIDR list saved.</string>
+    <string name="setting_iran_ip_source_enabled">Use Iranian IP ranges</string>
+    <string name="setting_iran_ip_source_hint">Include cached Iranian IPv4/IPv6 prefixes (CC0 data). Applied on Android 13+; older Android versions use manual CIDRs because the country-wide route expansion exceeds the safe route budget. Registration data is not perfect geolocation.</string>
+    <string name="setting_iran_ip_cache_empty">Iran IP ranges have not been downloaded yet.</string>
+    <string name="setting_iran_ip_cache_summary">Cached ranges: %1$d IPv4, %2$d IPv6. Updated: %3$s</string>
+    <string name="setting_iran_ip_refresh">Download / update Iranian IP ranges</string>
+    <string name="setting_iran_ip_refreshing">Updating…</string>
+    <string name="setting_iran_ip_refresh_success">Iranian IPv4 and IPv6 ranges were validated and cached.</string>
+    <string name="setting_iran_ip_refresh_failed">Update failed; the previous valid cache was preserved. %1$s</string>
+
+    <string name="openvpn_profile_download">Download OpenVPN profile</string>
+    <string name="openvpn_profile_downloaded">OpenVPN profile downloaded</string>
+    <string name="openvpn_profile_download_failed">Download failed; tap to retry</string>
+    <string name="openvpn_profile_batch_start">Download / update OpenVPN profiles</string>
+    <string name="openvpn_profile_batch_cancel">Cancel profile update</string>
+    <string name="openvpn_profile_batch_progress">OpenVPN profiles: %1$d / %2$d</string>
+    <string name="openvpn_profile_batch_summary">Profiles updated: %1$d · failed: %2$d · unavailable: %3$d</string>
+    <string name="openvpn_profile_batch_current">Current server: %1$s</string>
+
+    <string name="openvpn_profile_batch_cancelled">Profile update cancelled. Successfully downloaded profiles were kept.</string>
+</resources>

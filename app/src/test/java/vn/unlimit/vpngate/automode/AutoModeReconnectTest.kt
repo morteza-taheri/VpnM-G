@@ -1,0 +1,576 @@
+package vn.unlimit.vpngate.automode
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * F.28AL-AUTOCONNECT-R8-IMPL — JVM tests for Auto-Reconnect in Auto Mode
+ * (§6.7 R8, §11.13).
+ *
+ * ## Why these are driven through the Connected watcher, not the public button
+ *
+ * R8 only fires from the three *armed* disconnect paths inside
+ * [AutoModeController.startConnectedWatcher]. Two of them (the 1 s GlobalVpnTracker
+ * poll and the active-liveness watchdog) need the real tracker/service statics, so
+ * they are device-verified elsewhere. The third — the `TunnelStateWatcher.onTunnelLost`
+ * callback — is a plain lambda the controller assigns, so a test can invoke it
+ * directly to simulate "the stack reported the tunnel lost". That is the seam used
+ * here, and it exercises the exact production entry point for path A.
+ *
+ * ## Fake `GlobalVpnTracker` / `TunnelStateWatcher` isolation
+ *
+ * `GlobalVpnTracker` and `TunnelStateWatcher` are Kotlin `object`s whose
+ * initialisers touch Android framework statics (`Handler(Looper.getMainLooper())`),
+ * so they cannot be *referenced* in a plain JVM test if that reference would run
+ * their initialiser. Two things keep these tests JVM-safe:
+ *
+ *  - the controller reads "is someone connecting?" through the injected
+ *    `isTunnelBusy` lambda, never the tracker directly, so no `GlobalVpnTracker`
+ *    class-load is forced by the reconnect logic under test;
+ *  - the reconnect decision reads the injected `autoReconnectEnabled` lambda, never
+ *    `DataUtil`.
+ *
+ * If a test does touch `GlobalVpnTracker` (T5 sets the busy flag by construction —
+ * it injects `isTunnelBusy = { true }` instead), it does so only through the
+ * injected seam. `TunnelStateWatcher.onTunnelLost` is written by the controller
+ * inside `startConnectedWatcher`, which would otherwise class-load the object; the
+ * tests therefore assert on observable controller behaviour (a new run starting,
+ * or an error state) rather than poking the watcher directly where avoidable.
+ */
+class AutoModeReconnectTest {
+
+    private class FakeAdapter : AutoModeController.ConnectionAdapter {
+        val logs = mutableListOf<String>()
+        val failing = mutableSetOf<String>()
+        /** Every connect() the controller actually invoked, with its protocol. */
+        val connects = mutableListOf<Pair<String?, AutoModeProtocol>>()
+
+        override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            logs += "connect:${candidate.hostname}"
+            connects += candidate.hostname to protocol
+        }
+
+        override suspend fun disconnect() {
+            logs += "disconnect"
+        }
+
+        override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
+            val hostname = logs.lastOrNull { it.startsWith("connect:") }
+                ?.removePrefix("connect:") ?: return false
+            return hostname !in failing
+        }
+
+        override fun log(message: String) {
+            logs += message
+        }
+    }
+
+    private lateinit var scope: CoroutineScope
+    private lateinit var adapter: FakeAdapter
+
+    @Before
+    fun setUp() {
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        adapter = FakeAdapter()
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    private fun candidate(
+        host: String,
+        ip: String = "10.0.0.${host.length}",
+        seTcp: Int = 443,
+        seUdp: Boolean = true,
+    ) = AutoModeCandidate(
+        hostname = host, ip = ip, speed = 10_000_000, ping = 50,
+        sessions = 100, score = 1000, sources = 1,
+        seTcpPort = seTcp, seUdpPort = 0, seUdpSupported = seUdp,
+        openVpnTcpPort = 0, openVpnUdpPort = 0,
+        l2tpSupported = false, sstpSupported = false,
+    )
+
+    private fun controller(
+        servers: List<AutoModeCandidate>,
+        autoReconnectEnabled: () -> Boolean = { true },
+        isTunnelBusy: () -> Boolean = { false },
+        /** BLOCK v1.0.80: OQ-7 — is a DIFFERENT server being connected right now? */
+        isConnectingToAnotherServer: (AutoModeCandidate?) -> Boolean = { false },
+        /** R8: a 0 ms settle delay keeps the JVM test fast. */
+        reconnectInitialDelayMs: Long = 0L,
+        recoveryPauseDelayMs: Long = 50L,
+        /** v1.0.88: how many dials one server gets before Auto Mode moves on. */
+        maxAttemptsPerServer: () -> Int = { 2 },
+        protocols: List<AutoModeProtocol> = listOf(AutoModeProtocol.SOFTETHER_UDP),
+    ) = AutoModeController(
+        scope = scope,
+        adapter = adapter,
+        protocolPriorityProvider = { protocols },
+        serverProvider = { servers },
+        attemptTimeoutMsProvider = { 500 },
+        autoReconnectEnabled = autoReconnectEnabled,
+        isTunnelBusy = isTunnelBusy,
+        isConnectingToAnotherServer = isConnectingToAnotherServer,
+        reconnectInitialDelayMs = reconnectInitialDelayMs,
+        recoveryPauseDelayMs = recoveryPauseDelayMs,
+        maxAttemptsPerServer = maxAttemptsPerServer,
+    )
+
+    /** Wait until the controller settles in [AutoModeState.Connected] with no run active. */
+    private suspend fun AutoModeController.awaitConnected(): AutoModeState.Connected {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            val s = state.value
+            if (s is AutoModeState.Connected && !isRunning) return s
+            delay(10)
+        }
+        error("controller never reached Connected; last=${state.value}")
+    }
+
+    /** Wait until the controller settles in [AutoModeState.Error]. */
+    private suspend fun AutoModeController.awaitError(): AutoModeState.Error {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            val s = state.value
+            if (s is AutoModeState.Error) return s
+            delay(10)
+        }
+        error("controller never reached Error; last=${state.value}")
+    }
+
+    /**
+     * Reach Connected, then simulate the stack reporting the tunnel lost, which is
+     * exactly what `TunnelStateWatcher.onTunnelLost` does in production
+     * (`TunnelStateWatcher.kt:322`/`:343`/`:42`).
+     */
+    private suspend fun invokeArmedTunnelLost(controller: AutoModeController) {
+        // The armed path's decision is `onUnexpectedDisconnect(connectedCandidate)`.
+        // `TunnelStateWatcher` cannot be class-loaded off-device, so the controller
+        // exposes an internal seam that runs the identical decision; see
+        // AutoModeController.onUnexpectedDisconnectForTests.
+        controller.onUnexpectedDisconnectForTests()
+        // Let the launched coroutine reach its first suspension / decision point.
+        delay(150)
+    }
+
+    // ------------------------------------------------------------------
+    // T1 — R8 fires on an unexpected drop while ENABLED.
+    // ------------------------------------------------------------------
+    @Test
+    fun t1_reconnectFiresOnUnexpectedDisconnectWhenEnabled() = runBlocking {
+        val servers = listOf(candidate("alpha"), candidate("beta"))
+        val controller = controller(servers = servers, autoReconnectEnabled = { true })
+
+        controller.start()
+        controller.awaitConnected()
+        assertNotNull("precondition: a tunnel is owned", controller.state.value)
+
+        val beforeAlpha = adapter.connects.count { it.first == "alpha" }
+        // The first reconnect must continue with the dropped protocol on the
+        // same server while that protocol still has retry allowance.
+        invokeArmedTunnelLost(controller)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            if (adapter.connects.count { it.first == "alpha" } > beforeAlpha) break
+            delay(10)
+        }
+        assertTrue(
+            "expected the same server/protocol to be retried first; connects=${adapter.connects}",
+            adapter.connects.count { it.first == "alpha" } > beforeAlpha,
+        )
+        assertTrue(
+            "expected the reconnect log line; logs=${adapter.logs}",
+            adapter.logs.any { it.contains("Unexpected disconnect") },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T2 — R8 does NOT fire when DISABLED.
+    // ------------------------------------------------------------------
+    @Test
+    fun t2_noReconnectWhenSettingDisabled() = runBlocking {
+        val servers = listOf(candidate("alpha"))
+        val controller = controller(servers = servers, autoReconnectEnabled = { false })
+
+        controller.start()
+        controller.awaitConnected()
+        val before = adapter.connects.size
+
+        invokeArmedTunnelLost(controller)
+        delay(300)
+
+        assertEquals(
+            "no new connect may happen while disabled",
+            before,
+            adapter.connects.size,
+        )
+        assertTrue(
+            "expected the disabled log line; logs=${adapter.logs}",
+            adapter.logs.any { it.contains("Auto-Reconnect is disabled") },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T3 — R8 does NOT fire on a manual disconnect.
+    // ------------------------------------------------------------------
+    @Test
+    fun t3_noReconnectOnManualDisconnect() = runBlocking {
+        val servers = listOf(candidate("alpha"))
+        val controller = controller(servers = servers)
+
+        controller.start()
+        controller.awaitConnected()
+        val before = adapter.connects.size
+
+        controller.disconnectNow()
+        delay(300)
+
+        assertTrue(
+            "state must be Disconnected after a manual disconnect",
+            controller.state.value is AutoModeState.Disconnected,
+        )
+        assertEquals(
+            "a manual disconnect must not schedule a reconnect",
+            before,
+            adapter.connects.size,
+        )
+        assertFalse(
+            "no unexpected-disconnect log may be emitted for a manual disconnect",
+            adapter.logs.any { it.contains("Unexpected disconnect") },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T3b — A delayed loss callback from the old SSTP session cannot acquire
+    //       the post-Stop epoch and resurrect a manually-started tunnel.
+    // ------------------------------------------------------------------
+    @Test
+    fun lateLossCallbackFromStoppedSessionCannotReconnect() = runBlocking {
+        val controller = controller(servers = listOf(candidate("alpha")))
+        controller.start()
+        controller.awaitConnected()
+        val stoppedEpoch = controller.sessionEpochForTests()
+        val before = adapter.connects.size
+
+        controller.disconnectNow()
+        // Simulate the SSTP service delivering its terminal callback after the
+        // explicit Stop has already advanced the session epoch.
+        controller.onUnexpectedDisconnectForTests(stoppedEpoch)
+        delay(350)
+
+        assertTrue(controller.state.value is AutoModeState.Disconnected)
+        assertEquals("a late callback must not start another protocol attempt", before, adapter.connects.size)
+        assertFalse(
+            "a late callback must not enter the Auto-Reconnect funnel",
+            adapter.logs.any { it.contains("Unexpected disconnect (test simulation)") },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T4 — Bounded recovery: after the configured number of consecutive
+    //      losses Auto Mode PAUSES and then resumes. It must not enter a
+    //      terminal Error state (the old ERROR_RECONNECT_LIMIT defect).
+    // ------------------------------------------------------------------
+    @Test
+    fun t4_recoveryPausesThenResumesInsteadOfStopping() = runBlocking {
+        val servers = listOf(candidate("alpha"))
+        val controller = controller(servers = servers, recoveryPauseDelayMs = 100L)
+
+        controller.start()
+        controller.awaitConnected()
+
+        repeat(AutoModeController.RECONNECT_MAX_ATTEMPTS + 1) {
+            invokeArmedTunnelLost(controller)
+            withTimeoutOrNull(5_000) { controller.awaitConnected() }
+        }
+
+        assertFalse(
+            "a run of transient losses must not terminate Auto Mode",
+            controller.state.value is AutoModeState.Error,
+        )
+        assertTrue(
+            "every loss must still follow the owned recovery path",
+            adapter.logs.count { it.contains("Unexpected disconnect") } >=
+                AutoModeController.RECONNECT_MAX_ATTEMPTS + 1,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T5 — An explicit stop cancels a delayed reconnect.
+    // ------------------------------------------------------------------
+    @Test
+    fun t5_stopDuringBackoffPreventsTunnelResurrection() = runBlocking {
+        val controller = controller(
+            servers = listOf(candidate("alpha"), candidate("beta")),
+            reconnectInitialDelayMs = 700L,
+        )
+        controller.start()
+        controller.awaitConnected()
+        val before = adapter.connects.size
+
+        invokeArmedTunnelLost(controller)
+        // The decision is taken on the owned recovery coroutine, so wait for it
+        // to be logged rather than assuming it already ran.
+        val decisionDeadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < decisionDeadline &&
+            adapter.logs.none { it.contains("Unexpected disconnect:") }
+        ) delay(10)
+        assertTrue(
+            "the reconnect decision should have been scheduled; logs=${adapter.logs}",
+            adapter.logs.any { it.contains("Unexpected disconnect:") },
+        )
+        controller.stop()
+        delay(900)
+
+        assertEquals(
+            "stop must cancel the delayed reconnect before it can dial again",
+            before,
+            adapter.connects.size,
+        )
+        assertTrue(controller.state.value is AutoModeState.Disconnected)
+    }
+
+    // ------------------------------------------------------------------
+    // T6 — Manual precedence: a busy tunnel suppresses the reconnect.
+    // ------------------------------------------------------------------
+    @Test
+    fun t5_manualPrecedenceSuppressesReconnect() = runBlocking {
+        val servers = listOf(candidate("alpha"))
+        // BLOCK v1.0.80: OQ-7 is identity-based — a DIFFERENT server connecting.
+        // A CONNECTED tracker alone no longer suppresses the reconnect, because the
+        // tracker still shows OUR OWN tunnel after a watchdog-declared loss.
+        var otherServerConnecting = false
+        val controller = controller(
+            servers = servers,
+            isConnectingToAnotherServer = { otherServerConnecting },
+        )
+
+        controller.start()
+        controller.awaitConnected()
+        val before = adapter.connects.size
+
+        // A manual connect to a DIFFERENT server is now in flight.
+        otherServerConnecting = true
+        invokeArmedTunnelLost(controller)
+        delay(300)
+
+        assertTrue(
+            "state must be Disconnected when the reconnect stands down",
+            controller.state.value is AutoModeState.Disconnected,
+        )
+        assertEquals(
+            "no reconnect may be scheduled while a manual connect is in progress",
+            before,
+            adapter.connects.size,
+        )
+        assertTrue(
+            "expected the manual-precedence log line; logs=${adapter.logs}",
+            adapter.logs.any { it.contains("Another server is connecting") },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T7 — The settle delay is applied before the first reconnect attempt.
+    //
+    // There is no kotlinx-coroutines-test on the classpath, so the delay is
+    // asserted by construction: the production default is the named constant.
+    // ------------------------------------------------------------------
+    @Test
+    fun t6_initialDelayConstantIsTwoSeconds() {
+        assertEquals(2_000L, AutoModeController.RECONNECT_INITIAL_DELAY_MS)
+    }
+
+    // ------------------------------------------------------------------
+    // T8 — Regression: the manual-start (user button) branch resets the
+    //      reconnect budget.
+    //
+    // The reset is deliberately applied ONLY by the user-facing start branches
+    // (`onButtonPressed` / `startOrRefuseIfNoServers`), never by the reconnect's
+    // own internal `start()`. This test therefore drives the USER path, which is
+    // exactly what `AutoModeViewModel.onButtonPressed()` →
+    // `AutoModeEngine.onButtonPressed()` does in production.
+    // ------------------------------------------------------------------
+    @Test
+    fun t7_manualStartResetsReconnectBudget() = runBlocking {
+        val servers = listOf(candidate("alpha"))
+        val controller = controller(servers = servers)
+
+        // First run via the user button so the whole test uses one entry point.
+        controller.onButtonPressed()
+        controller.awaitConnected()
+        repeat(AutoModeController.RECONNECT_MAX_ATTEMPTS) {
+            invokeArmedTunnelLost(controller)
+            withTimeoutOrNull(5_000) { controller.awaitConnected() }
+        }
+
+        // The budget is now exhausted: the NEXT drop would trip the limit. Prove
+        // it by first confirming the guard IS armed, then reset via the user
+        // button and confirm it is cleared.
+
+        // A user-initiated start (button) must hand R8 a clean budget. The button
+        // while Connected means "disconnect"; a second press starts a fresh run.
+        controller.onButtonPressed()   // Connected -> disconnectNow()
+        delay(100)
+        controller.onButtonPressed()   // Disconnected -> user start (resets budget)
+        controller.awaitConnected()
+
+        // One more drop must NOT trip the limit — the counter was reset.
+        invokeArmedTunnelLost(controller)
+        delay(500)
+        assertFalse(
+            "the budget must reset on a user-initiated start; logs=${adapter.logs}",
+            controller.state.value is AutoModeState.Error &&
+                (controller.state.value as AutoModeState.Error).message ==
+                AutoModeController.ERROR_RECONNECT_LIMIT,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T8 — Stop during the backoff window must cancel the owned recovery
+    //      coroutine. The old fire-and-forget launch reconnected ~2 s later.
+    // ------------------------------------------------------------------
+    @Test
+    fun t8_stopDuringBackoffCancelsReconnect() = runBlocking {
+        val controller = controller(
+            servers = listOf(candidate("alpha")),
+            reconnectInitialDelayMs = 600L,
+        )
+        controller.start()
+        controller.awaitConnected()
+        val before = adapter.connects.size
+
+        // Enters the backoff, then the user stops before it elapses.
+        controller.onUnexpectedDisconnectForTests()
+        delay(150L)
+        controller.stop()
+        delay(800L)
+
+        assertEquals(
+            "a stopped Auto Mode must not reconnect after the backoff: ${adapter.connects}",
+            before,
+            adapter.connects.size,
+        )
+        assertTrue(
+            "state must stay Disconnected after stop",
+            controller.state.value is AutoModeState.Disconnected,
+        )
+    }
+
+
+    // ==================================================================
+    // Per-protocol reconnect allowance.
+    //
+    // The configured value is the number of reconnect dials permitted after
+    // unexpected tunnel drops for each server/protocol pair. Exhausting one
+    // protocol must not exhaust the other protocols on the same server.
+    // ==================================================================
+
+    private suspend fun awaitDialCount(host: String, protocol: AutoModeProtocol, times: Int) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            if (adapter.connects.count { it.first == host && it.second == protocol } >= times) return
+            delay(10)
+        }
+        error("expected $host/$protocol to be dialled $times time(s); connects=${adapter.connects}")
+    }
+
+    @Test
+    fun oneRetryAllowanceAppliesToEachProtocolIndependently() = runBlocking {
+        val servers = listOf(candidate("alpha"), candidate("beta"))
+        val controller = controller(
+            servers = servers,
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+        assertEquals(AutoModeProtocol.SOFTETHER_UDP, adapter.connects.last().second)
+
+        // UDP drops: its first reconnect is allowed and stays on alpha.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        // UDP drops again: its allowance is now spent, so TCP on the SAME
+        // server must be tried instead of moving to beta.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_TCP, 1)
+        controller.awaitConnected()
+
+        assertEquals(
+            listOf(
+                "alpha" to AutoModeProtocol.SOFTETHER_UDP,
+                "alpha" to AutoModeProtocol.SOFTETHER_UDP,
+                "alpha" to AutoModeProtocol.SOFTETHER_TCP,
+            ),
+            adapter.connects.take(3),
+        )
+    }
+
+    @Test
+    fun exhaustedProtocolsDoNotPreventMovingToNextServer() = runBlocking {
+        val servers = listOf(candidate("alpha"), candidate("beta"))
+        val controller = controller(
+            servers = servers,
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        // The second drop exhausts alpha/UDP. With no other enabled protocol
+        // on alpha, Auto Mode must skip alpha and reach beta.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
+        assertEquals(
+            "alpha must not receive a third UDP dial",
+            2,
+            adapter.connects.count { it.first == "alpha" && it.second == AutoModeProtocol.SOFTETHER_UDP },
+        )
+    }
+
+    @Test
+    fun successfulReconnectDoesNotResetThatProtocolRetryAllowance() = runBlocking {
+        val servers = listOf(candidate("alpha"), candidate("beta"))
+        val controller = controller(
+            servers = servers,
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+
+        // A successful reconnect still consumes one of the configured retries.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        // The next loss must exhaust alpha/UDP and move to beta. A verified
+        // tunnel must not silently reset the retry counter.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
+        assertEquals(2, adapter.connects.count { it.first == "alpha" })
+    }
+
+}

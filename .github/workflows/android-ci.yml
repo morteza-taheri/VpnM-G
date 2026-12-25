@@ -1,0 +1,454 @@
+name: Android CI
+
+permissions:
+  contents: write
+
+on:
+  push:
+    branches-ignore:
+      - release
+    tags:
+      - 'p*'
+      - 'v*'
+  workflow_dispatch: {}
+
+concurrency:
+  # Do not kill an active Android build when another commit is pushed to
+  # the same branch. Keep the in-flight run and queue the newest pending run.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The release keystore is stored in the repository as an AES-256 encrypted
+  # file; the passphrase and the JKS password are GitHub Actions secrets.
+  KEYSTORE_PASSPHRASE: ${{ secrets.KEYSTORE_PASSPHRASE }}
+  SIGN_KEY_PASSWORD: ${{ secrets.SIGN_KEY_PASSWORD }}
+
+jobs:
+  build-pro:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/hoang-rio/docker-linux-android-sdk:ndk-jdk21
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: 'recursive'
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Apply vpnLib R8 keep-rules patch
+        # Upstream vpnLib drops VpnStatus LogListener/LogItem during its own
+        # R8 shrink, breaking the app's module log window build. Append the
+        # keep rules when the checked-out submodule does not have them yet.
+        run: |
+          if ! grep -qF 'VpnStatus$LogListener' vpnLib/proguard-rules.pro; then
+            printf '%s\n' \
+              '-keep class de.blinkt.openvpn.core.VpnStatus$LogListener' \
+              '-keep class de.blinkt.openvpn.core.LogItem' \
+              '-keepclassmembers class de.blinkt.openvpn.core.LogItem {public *;}' \
+              >> vpnLib/proguard-rules.pro
+            echo "vpnLib proguard keep rules appended"
+          else
+            echo "vpnLib already has the keep rules"
+          fi
+
+      - name: Ensure debug keystore for unsigned forks
+        # Forks do not inherit the encrypted release keystore passphrase, so
+        # the build falls back to the debug keystore — which the CI container
+        # does not have. Create one in every plausible user.home (the Gradle
+        # daemon resolves /root while the runner HOME is /github/home) so the
+        # fork can still produce installable (locally-signed) artifacts.
+        if: ${{ ! env.KEYSTORE_PASSPHRASE }}
+        run: |
+          gen() {
+            mkdir -p "$(dirname "$1")"
+            if [ ! -f "$1" ]; then
+              keytool -genkeypair -v \
+                -keystore "$1" \
+                -storepass android -keypass android \
+                -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          }
+          gen "$HOME/.android/debug.keystore"
+          gen "/root/.android/debug.keystore"
+
+      - name: Decrypt release keystore
+        # The passphrase is fed on stdin, never on the command line, so it
+        # cannot appear in process listings or shell traces. The decrypted
+        # JKS is verified against the committed SHA-256 before any build.
+        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        run: |
+          set -e
+          mkdir -p keyStore
+          printf '%s' "$KEYSTORE_PASSPHRASE" \
+            | gpg2 --batch --yes --no-tty --pinentry-mode loopback \
+                --passphrase-fd 0 \
+                --output keyStore/release.jks \
+                --decrypt keyStore/release.jks.enc
+          (cd keyStore && sha256sum -c release.jks.sha256)
+
+      - name: Java version
+        run: java --version
+
+      - name: Install Android SDK platform 37
+        # The runner image ships an older SDK; the project pins
+        # compileSdk/targetSdk 37 (root build.gradle), so without this step
+        # every Gradle task fails with "Failed to find ... android-37".
+        #
+        # The platform ships under a minor-versioned directory (android-37.0)
+        # and its sdkmanager package id has moved between releases, so resolve
+        # the id from the repository itself instead of hardcoding it, then
+        # verify the directory exists. A silent no-op here surfaces much later
+        # as an opaque "Failed to find target with hash string 'android-37'".
+        run: |
+          set -e
+          SDK=/opt/android-sdk-linux
+          yes | sdkmanager --sdk_root=$SDK --licenses > /dev/null 2>&1 || true
+
+          echo "platforms before: $(ls $SDK/platforms 2>/dev/null | tr '\n' ' ')"
+          sdkmanager --sdk_root=$SDK --list \
+            | grep -E '^\s*platforms;android-37' \
+            | awk '{print $1}' \
+            | sort -u > /tmp/pkgs.txt || true
+          echo "candidate platform packages:"
+          cat /tmp/pkgs.txt
+
+          if [ -s /tmp/pkgs.txt ]; then
+            sdkmanager --sdk_root=$SDK $(cat /tmp/pkgs.txt | tr '\n' ' ')
+          fi
+          sdkmanager --sdk_root=$SDK "build-tools;37.0.0" || true
+
+          echo "platforms after: $(ls $SDK/platforms 2>/dev/null | tr '\n' ' ')"
+
+          # The container installs the minor-versioned directory (android-37.x)
+          # but Gradle resolves the platform by the plain hash string
+          # 'android-37'. Without this alias every later task fails with
+          # "Failed to find target with hash string 'android-37'".
+          if ! ls $SDK/platforms | grep -qx 'android-37'; then
+            src=$(ls -d $SDK/platforms/android-37* 2>/dev/null | grep -v beta | head -n 1 || true)
+            if [ -n "$src" ]; then
+              echo "aliasing $src -> $SDK/platforms/android-37"
+              ln -sfn "$src" "$SDK/platforms/android-37"
+            fi
+          fi
+
+          if ! ls $SDK/platforms | grep -qx 'android-37'; then
+            echo "::error::android-37 platform is still missing after install"
+            ls -la $SDK/platforms
+            exit 1
+          fi
+          echo "android-37 platform present: $(ls -d $SDK/platforms/android-37)"
+
+      - name: Diagnose android-37 resolution
+        # Read-only diagnosis of "Failed to find target with hash string
+        # 'android-37'". Reports only: it never installs, symlinks or mutates
+        # the SDK, and it must never fail the build.
+        continue-on-error: true
+        run: |
+          set +e
+          SDK=/opt/android-sdk-linux
+          echo "===== 1. environment ====="
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          echo "ANDROID_SDK_HOME=${ANDROID_SDK_HOME:-<unset>}"
+          echo "HOME=$HOME"
+          echo "JAVA_HOME=${JAVA_HOME:-<unset>}"
+
+          echo "===== 2. candidate SDK roots ====="
+          for d in /opt/android-sdk-linux /opt/android-sdk /usr/local/lib/android/sdk /root/Android/Sdk /github/home/Android/Sdk "$HOME/Android/Sdk"; do
+            if [ -d "$d" ]; then
+              echo "EXISTS  $d"
+              echo "        platforms: $(ls $d/platforms 2>/dev/null | tr '\n' ' ')"
+            else
+              echo "ABSENT  $d"
+            fi
+          done
+
+          echo "===== 3. SDK hints in local.properties / gradle.properties ====="
+          echo "--- local.properties ---"
+          cat local.properties 2>/dev/null || echo "(none)"
+          echo "--- gradle.properties sdk lines ---"
+          grep -i 'sdk' gradle.properties 2>/dev/null || echo "(none)"
+
+          echo "===== 4. platforms directory, full listing ====="
+          ls -la "$SDK/platforms" 2>&1
+          echo
+          echo "--- every android-37* entry: type, target, file count ---"
+          for p in "$SDK"/platforms/android-37*; do
+            [ -e "$p" ] || continue
+            if [ -L "$p" ]; then
+              echo "SYMLINK   $p -> $(readlink "$p")  (resolved: $(readlink -f "$p"))"
+            else
+              echo "DIRECTORY $p"
+            fi
+            echo "          file count: $(find "$p" -type f 2>/dev/null | wc -l)"
+          done
+
+          echo "===== 5. required files per candidate ====="
+          for p in "$SDK"/platforms/android-37*; do
+            [ -e "$p" ] || continue
+            echo "--- $p ---"
+            for f in android.jar source.properties package.xml build.prop core-for-system-modules.jar; do
+              if [ -f "$p/$f" ]; then
+                echo "  PRESENT $f  ($(stat -c%s "$p/$f") bytes)"
+              else
+                echo "  MISSING $f"
+              fi
+            done
+            echo "  top-level entries:"
+            ls -1 "$p" 2>&1 | sed 's/^/    /'
+          done
+
+          echo "===== 6. source.properties contents ====="
+          for p in "$SDK"/platforms/android-37*; do
+            [ -f "$p/source.properties" ] || continue
+            echo "--- $p/source.properties ---"
+            cat "$p/source.properties"
+          done
+
+          echo "===== 7. compileSdk / targetSdk as Gradle sees them ====="
+          ./gradlew --no-daemon :app:properties --offline 2>&1 | tail -n 40 | sed 's/^/  /'
+
+          echo "===== 8. FULL unfiltered output of the failing resolution ====="
+          ./gradlew --no-daemon --offline --stacktrace \
+            :app:testProDebugUnitTest --dry-run 2>&1 | tail -n 60 | sed 's/^/  /'
+
+          echo "===== 8b. does Gradle succeed on a different variant? ====="
+          ./gradlew --no-daemon --offline :app:assembleProRelease --dry-run 2>&1 \
+            | tail -n 25 | sed 's/^/  /'
+
+          echo "===== 8c. probe compileSdk 36.1 which the image also ships ====="
+          ./gradlew --no-daemon --offline -Pandroid.injected.compileSdk=36.1 \
+            :app:assembleProRelease --dry-run 2>&1 | tail -n 25 | sed 's/^/  /'
+
+          echo "===== 9. the malformed-looking platform, raw ====="
+          for p in "$SDK"/platforms/android-37.2 "$SDK"/platforms/android-37.2-beta3; do
+            [ -d "$p" ] || continue
+            echo "--- $p/source.properties (raw) ---"
+            cat -A "$p/source.properties" 2>/dev/null | head -n 20
+            echo "--- $p/package.xml apiLevel / path lines ---"
+            grep -oE '(path|display-name|api-level|revision)' "$p/package.xml" 2>/dev/null | head -n 12
+          done
+
+          echo "===== 10. build-tools present? ====="
+          ls -1 "$SDK/build-tools" 2>&1 | sed 's/^/  /'
+          echo "--- build-tools/37.0.0 contents ---"
+          ls -1 "$SDK/build-tools/37.0.0" 2>&1 | head -n 20 | sed 's/^/  /'
+
+          echo "===== 9. interpretation ====="
+          echo "MISSING android.jar in every android-37* dir => platform never"
+          echo "  unpacked; the install step silently did nothing."
+          echo "android.jar present but Gradle still fails => Gradle is reading"
+          echo "  a different SDK root, or rejects the directory name/hash."
+
+      - name: Verify patched Hev 2.20.0 native build
+        # Rebuild the pinned upstream tag with our readiness-state JNI patch.
+        # This is an isolated native validation; the app does not package or
+        # enable Hev until the relay and device-level proof gates are complete.
+        run: HEV_OUTPUT_DIR="$GITHUB_WORKSPACE/SoftEtherClient/src/androidTest/jniLibs" bash scripts/verify-hev-2.20.0-patch.sh
+
+      - name: Build OpenSSL headers
+        run: |
+          cd SoftEtherClient/src/main/cpp && ./build-openssl-android.sh --headers-only
+
+      - name: Unit tests
+        run: ./gradlew :app:testProDebugUnitTest
+
+      - name: Split-routing and SoftEther unit tests
+        # The app test task does not execute tests belonging to sibling Gradle
+        # modules. Run the pure routing-core suite and SoftEther's JVM tests
+        # explicitly so CIDR planner regressions cannot remain invisible.
+        run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
+
+      - name: Compile app Android instrumentation tests
+        # Compile the real Room-backed SSID history query regression test.
+        # Execution still requires an Android device or emulator.
+        run: ./gradlew :app:assembleProDebugAndroidTest
+
+      - name: Compile SoftEther Android instrumentation tests
+        # Build the Android test APK so test-only JNI code and Kotlin test
+        # declarations are compiled in CI. Execution still requires a device or
+        # emulator and is deliberately not reported as an executed test here.
+        run: ./gradlew :SoftEtherClient:assembleDebugAndroidTest
+
+      - name: Collect SoftEther instrumentation APKs
+        run: |
+          set -euo pipefail
+          mkdir -p instrumentation-artifacts
+          find SoftEtherClient/build/outputs/apk -type f -name '*.apk' \
+            -exec cp {} instrumentation-artifacts/ \;
+          find instrumentation-artifacts -maxdepth 1 -type f -name '*.apk' -print
+          test -n "$(find instrumentation-artifacts -maxdepth 1 -type f -name '*.apk' -print -quit)"
+
+      - name: Upload SoftEther instrumentation APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: softether-instrumentation-apks
+          path: instrumentation-artifacts/*.apk
+          if-no-files-found: error
+
+      - name: Assemble installable Pro Debug APK
+        # Always produce a phone-installable artifact on feature branches,
+        # independently of the private release-signing secrets.
+        run: ./gradlew :app:assembleProDebug
+
+      - name: Upload installable Pro Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: vpnm-pro-debug-apk
+          path: app/build/outputs/apk/pro/debug/app-pro-debug.apk
+          if-no-files-found: error
+
+      - name: Build ARM64-compatible Pro Debug APK for Android 8+
+        # This single APK contains arm64-v8a and armeabi-v7a native libraries.
+        # It is installable on 64-bit ARM devices and ARM devices whose Android
+        # userspace is 32-bit. minSdk 24 keeps Android 8 (API 26) supported.
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleProDebug -Parm64Fallback
+          # `apk-artifacts/`, not `release-assets/`: this APK is a workflow
+          # artifact for branch testing and must never end up on a release page.
+          mkdir -p apk-artifacts
+          cp app/build/outputs/apk/pro/debug/app-pro-debug.apk \
+            apk-artifacts/VpnM-debug-arm64-android8.apk
+
+      - name: Upload ARM64-compatible Pro Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: vpnm-pro-arm64-android8-debug-apk
+          path: apk-artifacts/VpnM-debug-arm64-android8.apk
+          if-no-files-found: error
+
+      - name: Upload unit-test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-reports
+          path: app/build/test-results/testProDebugUnitTest/*.xml
+          if-no-files-found: warn
+
+      - name: Assemble Pro Release APK
+        # Gate behind KEYSTORE_PASSPHRASE: fork PRs do not have the encrypted
+        # release keystore passphrase, and the fail-closed guard in
+        # app/build.gradle will throw GradleException if assembleProRelease
+        # is attempted without it. Skip for forks; they still run unit tests.
+        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        run: ./gradlew assembleProRelease
+
+      - name: Build signed ARM64-compatible Pro Release APK
+        # Same release key as existing installations; both ARM ABIs are
+        # packaged so Android 8 devices with 32-bit userspace can install it.
+        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleProRelease -Parm64Fallback
+          mkdir -p apk-artifacts
+          cp app/build/outputs/apk/pro/release/app-pro-release.apk \
+            apk-artifacts/VpnM-arm64-android8.apk
+
+      - name: Upload signed ARM64-compatible Pro APK
+        if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: vpnm-pro-arm64-android8-release-apk
+          path: apk-artifacts/VpnM-arm64-android8.apk
+          if-no-files-found: error
+
+      - name: Bundle Pro Release AAB
+        # Tag-gated (release tags only) AND secret-gated (main repo with the
+        # keystore passphrase). Fork PRs cannot produce a signed release bundle.
+        if: ${{ (startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '2.4.22'))) && env.KEYSTORE_PASSPHRASE != '' }}
+        run: ./gradlew :app:bundleProRelease
+
+      - name: Upload Pro APK
+        # Publish signed APKs for feature-branch testing as well; this is only
+        # a workflow artifact, not a GitHub Release. AABs remain tag-gated.
+        if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-pro
+          path: app/build/outputs/apk/pro/release/app-pro-release.apk
+
+
+      - name: Build per-ABI release APKs
+        # Tag-driven: pushing `v<version>` is the release action. The previous
+        # gate keyed on the literal string "2.4.22" in the commit message, which
+        # made every later release depend on a substring edit.
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.KEYSTORE_PASSPHRASE != '' }}
+        id: assets
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^[[:space:]]*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -n1)"
+          CODE="$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\).*/\1/p' app/build.gradle | head -n1)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          mkdir -p release-assets
+          ./gradlew :app:assembleProRelease -PabiSplits
+          OUT="app/build/outputs/apk/pro/release"
+          cp "$OUT"/app-pro-armeabi-v7a-release.apk "release-assets/VpnM-$VERSION-armeabi-v7a.apk"
+          cp "$OUT"/app-pro-x86-release.apk "release-assets/VpnM-$VERSION-x86.apk"
+          cp "$OUT"/app-pro-x86_64-release.apk "release-assets/VpnM-$VERSION-x86_64.apk"
+          cp "$OUT"/app-pro-universal-release.apk "release-assets/VpnM-$VERSION-universal.apk"
+          rm -rf "$OUT"
+          ./gradlew :app:assembleProRelease -Parm64Fallback
+          cp "$OUT"/app-pro-release.apk "release-assets/VpnM-$VERSION-arm64-v8a.apk"
+          (cd release-assets && sha256sum \
+            "VpnM-$VERSION-arm64-v8a.apk" \
+            "VpnM-$VERSION-armeabi-v7a.apk" \
+            "VpnM-$VERSION-x86.apk" \
+            "VpnM-$VERSION-x86_64.apk" \
+            "VpnM-$VERSION-universal.apk" > SHA256SUMS.txt)
+
+      - name: Build release notes
+        # Keep this step compatible with the Android SDK container, which does
+        # not include Python. The current manifest stores notes as one JSON
+        # string; extract that field with the POSIX tools already in the image.
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -eu
+          VERSION="${{ steps.assets.outputs.version }}"
+          CODE="${{ steps.assets.outputs.code }}"
+          NOTES="$(sed -n 's/^[[:space:]]*"notes"[[:space:]]*:[[:space:]]*"\(.*\)"[[:space:]]*,\{0,1\}[[:space:]]*$/\1/p' app-update/version.json | head -n 1)"
+          {
+            printf 'VpnM %s (build %s)\n\n' "$VERSION" "$CODE"
+            if [ -n "$NOTES" ]; then
+              printf '%s\n\n' "$NOTES"
+            fi
+            printf '### Assets\n\n'
+            printf '%s\n' "- VpnM-$VERSION-arm64-v8a.apk — 64-bit ARM, with a 32-bit ARM fallback"
+            printf '%s\n' "- VpnM-$VERSION-armeabi-v7a.apk — 32-bit ARM"
+            printf '%s\n' "- VpnM-$VERSION-x86.apk and VpnM-$VERSION-x86_64.apk — emulators"
+            printf '%s\n' "- VpnM-$VERSION-universal.apk — all four ABIs"
+            printf '%s\n' "- SHA256SUMS.txt — checksums for the five APKs"
+          } > release-notes.md
+
+      - name: Publish GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.KEYSTORE_PASSPHRASE != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          target_commitish: main
+          name: "VpnM ${{ steps.assets.outputs.version }} (build ${{ steps.assets.outputs.code }})"
+          body_path: release-notes.md
+          # Explicit, not `release-assets/*`: a glob silently published a 46 MB
+          # debug APK on the v2.4.24 release because another step wrote its
+          # artifact into the same folder.
+          files: |
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-arm64-v8a.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-armeabi-v7a.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-x86.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-x86_64.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-universal.apk
+            release-assets/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+
+      - name: Upload Pro AAB
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v7
+        with:
+          name: aab-pro
+          path: app/build/outputs/bundle/proRelease/app-pro-release.aab
