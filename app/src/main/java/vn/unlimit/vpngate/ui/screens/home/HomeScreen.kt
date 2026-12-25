@@ -8,44 +8,57 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material.icons.filled.SystemUpdate
-import vn.unlimit.vpngate.update.AppUpdateChecker
-import vn.unlimit.vpngate.update.AppUpdateDecision
-import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,16 +71,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -79,15 +99,13 @@ import vn.unlimit.vpngate.automode.AutoModeEngine
 import vn.unlimit.vpngate.automode.AutoModeState
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.models.VPNGateConnectionList
-import vn.unlimit.vpngate.network.ServerReachabilityTester
 import vn.unlimit.vpngate.provider.BaseProvider
-import vn.unlimit.vpngate.repository.ServerListScreenPolicy
 import vn.unlimit.vpngate.repository.OpenVpnProfileManager
 import vn.unlimit.vpngate.repository.OpenVpnProfileStatus
+import vn.unlimit.vpngate.repository.ServerListScreenPolicy
 import vn.unlimit.vpngate.state.GlobalVpnState
 import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.state.VpnConnectionStatus
-import vn.unlimit.vpngate.utils.DateTimeFormatterUtil
 import vn.unlimit.vpngate.ui.components.FullScreenError
 import vn.unlimit.vpngate.ui.components.FullScreenLoading
 import vn.unlimit.vpngate.ui.components.FullScreenNoNetwork
@@ -95,18 +113,10 @@ import vn.unlimit.vpngate.ui.components.ServerCard
 import vn.unlimit.vpngate.ui.components.ServerCardHighlight
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
+import vn.unlimit.vpngate.update.AppUpdateChecker
+import vn.unlimit.vpngate.update.AppUpdateDecision
+import vn.unlimit.vpngate.utils.DateTimeFormatterUtil
 import vn.unlimit.vpngate.viewmodels.ConnectionListViewModel
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 
 /**
  * Home: the redesigned server list. Holds the search/sort/filter state that
@@ -360,36 +370,110 @@ fun HomeScreen(
                     searchState.closeSearch()
                     refreshView()
                 }
+                val metrics = rememberWindowMetrics()
+                val supportsL2tp = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU
+                val activeFilterCount = remember(activeFilter) {
+                    countActiveFilters(activeFilter, supportsL2tp)
+                }
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
                         Column {
                             if (searchState.isSearching) {
-                                OutlinedTextField(
-                                    value = searchState.keyword,
-                                    onValueChange = { search(it) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    shape = RoundedCornerShape(16.dp),
-                                    placeholder = { Text(stringResource(R.string.search_hint)) },
-                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                    trailingIcon = {
-                                        IconButton(onClick = {
-                                            searchState.closeSearch()
-                                            refreshView()
-                                        }) {
-                                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close))
-                                        }
-                                    },
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = ExtendedTheme.cardBorder,
-                                    ),
-                                    singleLine = true,
-                                )
+                                val focusRequester = remember { FocusRequester() }
+                                val focusManager = LocalFocusManager.current
+                                LaunchedEffect(Unit) {
+                                    focusRequester.requestFocus()
+                                }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.background,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = searchState.keyword,
+                                            onValueChange = { search(it) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .focusRequester(focusRequester),
+                                            shape = RoundedCornerShape(18.dp),
+                                            placeholder = {
+                                                Text(
+                                                    text = stringResource(R.string.search_hint),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                IconButton(
+                                                    onClick = {
+                                                        focusManager.clearFocus()
+                                                        searchState.closeSearch()
+                                                        refreshView()
+                                                    },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                        contentDescription = stringResource(R.string.close),
+                                                    )
+                                                }
+                                            },
+                                            trailingIcon = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(end = 4.dp),
+                                                ) {
+                                                    if (searchState.keyword.isNotBlank()) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(50),
+                                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                                        ) {
+                                                            Text(
+                                                                text = searchState.rowCount.toString(),
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    fontFeatureSettings = "tnum",
+                                                                ),
+                                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = {
+                                                                searchState.clearQuery()
+                                                                refreshView()
+                                                            },
+                                                            modifier = Modifier.size(36.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Filled.Close,
+                                                                contentDescription = stringResource(R.string.search_clear),
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                            keyboardActions = KeyboardActions(
+                                                onSearch = { focusManager.clearFocus() },
+                                            ),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                                unfocusedBorderColor = ExtendedTheme.cardBorder,
+                                            ),
+                                            singleLine = true,
+                                        )
+                                    }
+                                }
                             } else {
                                 TopAppBar(
                                     title = {
@@ -402,26 +486,24 @@ fun HomeScreen(
                                                 stringResource(R.string.server_list_last_updated, updatedFormatted)
                                             else -> stringResource(R.string.server_list_never_updated)
                                         }
-                                        val metrics = vn.unlimit.vpngate.ui.theme.rememberWindowMetrics()
                                         Column {
                                             Text(
                                                 text = stringResource(R.string.home),
                                                 style = if (metrics.isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                                                 maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = subtitleText,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     },
                                     actions = {
-                                        val metrics = vn.unlimit.vpngate.ui.theme.rememberWindowMetrics()
-                                        val actionBtnSize = if (metrics.isCompactWidth) 38.dp else 48.dp
+                                        val actionBtnSize = if (metrics.isCompactWidth) 38.dp else 46.dp
                                         IconButton(
                                             onClick = { connectionListViewModel.getAPIData(isUserInitiated = true) },
                                             enabled = !isLoading,
@@ -482,20 +564,30 @@ fun HomeScreen(
                                                 Icon(
                                                     Icons.Filled.FilterList,
                                                     contentDescription = stringResource(R.string.filter),
-                                                    tint = if (activeFilter != null) {
+                                                    tint = if (activeFilterCount > 0) {
                                                         MaterialTheme.colorScheme.primary
                                                     } else {
                                                         MaterialTheme.colorScheme.onSurface
                                                     },
                                                 )
-                                                if (activeFilter != null) {
+                                                if (activeFilterCount > 0) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(7.dp)
+                                                            .size(15.dp)
                                                             .align(Alignment.TopEnd)
                                                             .clip(CircleShape)
                                                             .background(MaterialTheme.colorScheme.primary),
-                                                    )
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = activeFilterCount.toString(),
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onPrimary,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -505,6 +597,42 @@ fun HomeScreen(
                                     ),
                                 )
                             }
+
+                            // Compact active sort / filter strip
+                            val hasActiveChips = sortProperty.isNotEmpty() || activeFilterCount > 0
+                            AnimatedVisibility(visible = hasActiveChips) {
+                                ActiveControlsStrip(
+                                    sortProperty = sortProperty,
+                                    sortType = sortType,
+                                    filter = activeFilter,
+                                    supportsL2tp = supportsL2tp,
+                                    onOpenSort = { showSortSheet = true },
+                                    onClearSort = {
+                                        sortProperty = ""
+                                        sortType = VPNGateConnectionList.ORDER.ASC
+                                        dataUtil.setStringSetting(SORT_PROPERTY_KEY, "")
+                                        dataUtil.setIntSetting(SORT_TYPE_KEY, VPNGateConnectionList.ORDER.ASC)
+                                        refreshView()
+                                    },
+                                    onOpenFilter = { showFilterSheet = true },
+                                    onUpdateFilter = { updated ->
+                                        val clean = if (countActiveFilters(updated, supportsL2tp) == 0) null else updated
+                                        activeFilter = clean
+                                        connectionListViewModel.vpnGateConnectionList.value?.filter = clean
+                                        refreshView()
+                                    },
+                                    onClearAll = {
+                                        sortProperty = ""
+                                        sortType = VPNGateConnectionList.ORDER.ASC
+                                        dataUtil.setStringSetting(SORT_PROPERTY_KEY, "")
+                                        dataUtil.setIntSetting(SORT_TYPE_KEY, VPNGateConnectionList.ORDER.ASC)
+                                        activeFilter = null
+                                        connectionListViewModel.vpnGateConnectionList.value?.filter = null
+                                        refreshView()
+                                    },
+                                )
+                            }
+
                             HorizontalDivider(
                                 thickness = 0.75.dp,
                                 color = ExtendedTheme.cardBorder.copy(alpha = 0.65f),
@@ -568,16 +696,18 @@ fun HomeScreen(
                         // not a copy, so the row cannot appear twice.
                         ServerListPinning.pin(items, { ServerListPinning.identityOf(it) }, pinnedKey)
                     }
-                    // The database-level empty message cannot know about the
-                    // in-memory healthy-only filter, so it is resolved here.
+                    // Resolve favourites-only empty state cleanly instead of the
+                    // retired reachability message.
                     val emptyResForView = emptyMessageRes ?: if (
-                        serverItems.isEmpty() && baseItems.isNotEmpty()
+                        serverItems.isEmpty() && baseItems.isNotEmpty() && activeFilter?.isFavouriteOnly == true
                     ) {
-                        R.string.empty_reachable_filter_result
+                        R.string.empty_favourites_filter_result
                     } else {
                         null
                     }
                     if (serverItems.isEmpty()) {
+                        val isSearchEmpty = searchState.isSearching && searchState.effectiveKeyword().isNotEmpty()
+                        val isFilterEmpty = activeFilter != null
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -586,9 +716,27 @@ fun HomeScreen(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                                 modifier = Modifier.padding(24.dp),
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            isSearchEmpty -> Icons.Filled.Search
+                                            isFilterEmpty -> Icons.Filled.FilterList
+                                            else -> Icons.Filled.Refresh
+                                        },
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(30.dp),
+                                    )
+                                }
                                 emptyResForView?.let {
                                     Text(
                                         if (it == R.string.empty_search_result) {
@@ -607,27 +755,70 @@ fun HomeScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
 
-                                Button(
-                                    onClick = { connectionListViewModel.getAPIData() },
-                                    enabled = !isLoading,
-                                ) {
-                                    if (isLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                        )
-                                    } else {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                when {
+                                    isSearchEmpty -> {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                searchState.closeSearch()
+                                                refreshView()
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
                                         ) {
                                             Icon(
-                                                Icons.Filled.Refresh,
+                                                Icons.Filled.Close,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                             )
-                                            Text(stringResource(R.string.refresh_servers))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(stringResource(R.string.search_clear))
+                                        }
+                                    }
+                                    isFilterEmpty -> {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    activeFilter = null
+                                                    connectionListViewModel.vpnGateConnectionList.value?.filter = null
+                                                    refreshView()
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                            ) {
+                                                Text(stringResource(R.string.filter_reset_action))
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showFilterSheet = true },
+                                                shape = RoundedCornerShape(14.dp),
+                                                border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
+                                            ) {
+                                                Text(stringResource(R.string.filter))
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        Button(
+                                            onClick = { connectionListViewModel.getAPIData() },
+                                            enabled = !isLoading,
+                                            shape = RoundedCornerShape(14.dp),
+                                        ) {
+                                            if (isLoading) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                )
+                                            } else {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Refresh,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                    Text(stringResource(R.string.refresh_servers))
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -940,8 +1131,23 @@ fun HomeScreen(
             )
         }
         copyTarget?.let { target ->
+            val targetFav = vn.unlimit.vpngate.favourites.FavouriteServers.isFavourite(target.hostName)
             CopySheet(
                 connection = target,
+                isFavourite = targetFav,
+                onToggleFavourite = {
+                    vn.unlimit.vpngate.favourites.FavouriteServers.toggle(target.hostName)
+                },
+                onOpenDetails = {
+                    copyTarget = null
+                    try {
+                        val intent = Intent(context, DetailActivity::class.java)
+                        intent.putExtra(BaseProvider.PASS_DETAIL_VPN_CONNECTION, target)
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                },
                 onCopyIp = {
                     copyToClipboard(context, target.ip ?: "")
                     copyTarget = null
@@ -964,9 +1170,6 @@ fun HomeScreen(
                 },
                 onExportFile = {
                     runCatching {
-                        // Keep the payload in cache rather than Compose's in-memory
-                        // state: the system picker may recreate the Activity, and a
-                        // large CSV should not be placed in the saved-instance Bundle.
                         pendingExportFilePath?.let { java.io.File(it).delete() }
                         val payload = vn.unlimit.vpngate.repository.ServerActions.toCsv(target)
                         val temp = java.io.File.createTempFile("server-export-", ".csv", context.cacheDir)
@@ -1088,3 +1291,244 @@ private fun matchesActiveServer(connection: VPNGateConnection, active: ActiveSer
     val hostname = active.hostname
     return !hostname.isNullOrBlank() && connection.hostName == hostname
 }
+
+private fun countActiveFilters(
+    filter: VPNGateConnectionList.Filter?,
+    supportsL2tp: Boolean,
+): Int {
+    if (filter == null) return 0
+    var count = 0
+    val allProtocols = filter.isShowTCP &&
+        filter.isShowUDP &&
+        (!supportsL2tp || filter.isShowL2TP) &&
+        filter.isShowSSTP &&
+        filter.isShowSoftEther
+    if (!allProtocols) count++
+    if (filter.isFavouriteOnly) count++
+    if (filter.ping != null) count++
+    if (filter.speed != null) count++
+    if (filter.sessionCount != null) count++
+    return count
+}
+
+private fun copyFilter(source: VPNGateConnectionList.Filter): VPNGateConnectionList.Filter =
+    VPNGateConnectionList.Filter().apply {
+        isShowTCP = source.isShowTCP
+        isShowUDP = source.isShowUDP
+        isShowL2TP = source.isShowL2TP
+        isShowSSTP = source.isShowSSTP
+        isShowSoftEther = source.isShowSoftEther
+        isFavouriteOnly = source.isFavouriteOnly
+        ping = source.ping
+        pingFilterOperator = source.pingFilterOperator
+        speed = source.speed
+        speedFilterOperator = source.speedFilterOperator
+        sessionCount = source.sessionCount
+        sessionCountFilterOperator = source.sessionCountFilterOperator
+    }
+
+private fun operatorSymbol(op: VPNGateConnectionList.NumberFilterOperator): String = when (op) {
+    VPNGateConnectionList.NumberFilterOperator.EQUAL -> "="
+    VPNGateConnectionList.NumberFilterOperator.GREATER -> ">"
+    VPNGateConnectionList.NumberFilterOperator.GREATER_OR_EQUAL -> "≥"
+    VPNGateConnectionList.NumberFilterOperator.LESS -> "<"
+    VPNGateConnectionList.NumberFilterOperator.LESS_OR_EQUAL -> "≤"
+}
+
+@Composable
+private fun ActiveControlsStrip(
+    sortProperty: String,
+    sortType: Int,
+    filter: VPNGateConnectionList.Filter?,
+    supportsL2tp: Boolean,
+    onOpenSort: () -> Unit,
+    onClearSort: () -> Unit,
+    onOpenFilter: () -> Unit,
+    onUpdateFilter: (VPNGateConnectionList.Filter) -> Unit,
+    onClearAll: () -> Unit,
+) {
+    val sortLabel = when (sortProperty) {
+        VPNGateConnectionList.SortProperty.COUNTRY -> stringResource(R.string.country)
+        VPNGateConnectionList.SortProperty.SPEED -> stringResource(R.string.speed)
+        VPNGateConnectionList.SortProperty.PING -> stringResource(R.string.ping)
+        VPNGateConnectionList.SortProperty.SCORE -> stringResource(R.string.score)
+        VPNGateConnectionList.SortProperty.UPTIME -> stringResource(R.string.uptime)
+        VPNGateConnectionList.SortProperty.SESSION -> stringResource(R.string.session)
+        else -> ""
+    }
+
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (sortProperty.isNotEmpty() && sortLabel.isNotEmpty()) {
+            item(key = "chip_sort") {
+                DismissibleControlChip(
+                    label = sortLabel,
+                    leadingIcon = if (sortType == VPNGateConnectionList.ORDER.ASC) {
+                        Icons.Filled.ArrowUpward
+                    } else {
+                        Icons.Filled.ArrowDownward
+                    },
+                    onClick = onOpenSort,
+                    onRemove = onClearSort,
+                )
+            }
+        }
+        if (filter != null) {
+            val allProtocols = filter.isShowTCP &&
+                filter.isShowUDP &&
+                (!supportsL2tp || filter.isShowL2TP) &&
+                filter.isShowSSTP &&
+                filter.isShowSoftEther
+            if (!allProtocols) {
+                val enabledNames = buildList {
+                    if (filter.isShowTCP) add("TCP")
+                    if (filter.isShowUDP) add("UDP")
+                    if (supportsL2tp && filter.isShowL2TP) add("L2TP")
+                    if (filter.isShowSSTP) add("SSTP")
+                    if (filter.isShowSoftEther) add("SE")
+                }
+                item(key = "chip_protocols") {
+                    DismissibleControlChip(
+                        label = enabledNames.joinToString("·"),
+                        onClick = onOpenFilter,
+                        onRemove = {
+                            onUpdateFilter(
+                                copyFilter(filter).apply {
+                                    isShowTCP = true
+                                    isShowUDP = true
+                                    isShowL2TP = supportsL2tp
+                                    isShowSSTP = true
+                                    isShowSoftEther = true
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+            if (filter.isFavouriteOnly) {
+                item(key = "chip_fav") {
+                    DismissibleControlChip(
+                        label = stringResource(R.string.filter_favourites_short),
+                        onClick = onOpenFilter,
+                        onRemove = {
+                            onUpdateFilter(copyFilter(filter).apply { isFavouriteOnly = false })
+                        },
+                    )
+                }
+            }
+            filter.ping?.let { ping ->
+                item(key = "chip_ping") {
+                    DismissibleControlChip(
+                        label = "${stringResource(R.string.ping)} ${operatorSymbol(filter.pingFilterOperator)} $ping ms",
+                        onClick = onOpenFilter,
+                        onRemove = {
+                            onUpdateFilter(copyFilter(filter).apply { this.ping = null })
+                        },
+                    )
+                }
+            }
+            filter.speed?.let { speed ->
+                item(key = "chip_speed") {
+                    DismissibleControlChip(
+                        label = "${stringResource(R.string.speed)} ${operatorSymbol(filter.speedFilterOperator)} $speed Mbps",
+                        onClick = onOpenFilter,
+                        onRemove = {
+                            onUpdateFilter(copyFilter(filter).apply { this.speed = null })
+                        },
+                    )
+                }
+            }
+            filter.sessionCount?.let { sessions ->
+                item(key = "chip_sessions") {
+                    DismissibleControlChip(
+                        label = "${stringResource(R.string.session)} ${operatorSymbol(filter.sessionCountFilterOperator)} $sessions",
+                        onClick = onOpenFilter,
+                        onRemove = {
+                            onUpdateFilter(copyFilter(filter).apply { sessionCount = null })
+                        },
+                    )
+                }
+            }
+        }
+        item(key = "chip_clear_all") {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onClearAll),
+            ) {
+                Text(
+                    text = stringResource(R.string.filter_clear_all),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DismissibleControlChip(
+    label: String,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 9.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.close),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+    }
+}
+

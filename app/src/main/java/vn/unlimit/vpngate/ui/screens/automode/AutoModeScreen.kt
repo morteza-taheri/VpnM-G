@@ -55,11 +55,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -92,10 +92,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -121,6 +120,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,7 +141,6 @@ import vn.unlimit.vpngate.automode.AutoModeState
 import vn.unlimit.vpngate.automode.ConnectionOrigin
 import vn.unlimit.vpngate.state.VpnConnectionStatus
 import vn.unlimit.vpngate.ui.components.FlagImage
-import vn.unlimit.vpngate.ui.screens.settings.SettingSwitchRow
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
 import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
@@ -350,17 +349,6 @@ fun AutoModeScreen(
                 }
                 return@launch
             }
-            if (count == 0) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.update_server_list_first),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    onNavigateHome()
-                }
-                return@launch
-            }
 
             withContext(Dispatchers.Main) {
                 proceedWithPermissionsAndConnect()
@@ -438,41 +426,6 @@ fun AutoModeScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Text(
-                                stringResource(R.string.auto_mode),
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ),
-                )
-                HorizontalDivider(thickness = 0.75.dp, color = ExtendedTheme.cardBorder.copy(alpha = 0.65f))
-            }
-        },
     ) { padding ->
         val metrics = rememberWindowMetrics()
         Column(
@@ -482,7 +435,7 @@ fun AutoModeScreen(
                 .padding(padding)
                 .padding(
                     horizontal = metrics.autoModePaddingHorizontal,
-                    vertical = if (metrics.isCompactHeight) 6.dp else 12.dp,
+                    vertical = if (metrics.isCompactHeight) 8.dp else 14.dp,
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -725,27 +678,46 @@ fun AutoModeScreen(
                 else -> Unit
             }
 
-            // v1.0.52 (§1.6.44) TASK B.1: the Auto-Reconnect switch lives on the
-            // Auto Connect screen now — next to the run it affects, instead of
-            // buried in Settings. Same key and default as before.
+            // Slim Auto-Reconnect toggle bar (no icon, compact single-row height)
             Surface(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 18.dp),
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .toggleable(
+                        value = autoReconnect,
+                        role = Role.Switch,
+                        onValueChange = {
+                            autoReconnect = it
+                            viewModel.dataUtil.setAutoReconnectInAutoMode(it)
+                        },
+                    ),
             ) {
-                SettingSwitchRow(
-                    title = stringResource(R.string.setting_auto_reconnect_label),
-                    subtitle = stringResource(R.string.setting_auto_reconnect_hint),
-                    icon = Icons.Outlined.Autorenew,
-                    checked = autoReconnect,
-                    onChecked = {
-                        autoReconnect = it
-                        viewModel.dataUtil.setAutoReconnectInAutoMode(it)
-                    },
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.setting_auto_reconnect_label),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = autoReconnect,
+                        onCheckedChange = null,
+                        modifier = Modifier.scale(0.84f),
+                    )
+                }
             }
 
             // Modernized Developer Log Console
