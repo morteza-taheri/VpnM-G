@@ -544,6 +544,4 @@
     <string name="server_action_export_clipboard_hint">کپی دادهٔ خام CSV در کلیپ‌بورد</string>
     <string name="server_action_debug_hint">بررسی منبع جمع‌آوری و دادهٔ خام</string>
     <string name="server_action_delete_hint">حذف دائمی و عدم نمایش در بروزرسانی‌های بعدی</string>
-    <string name="server_favourite_add">افزودن به منتخب‌ها</string>
-    <string name="server_favourite_remove">حذف از منتخب‌ها</string>
 </resources>

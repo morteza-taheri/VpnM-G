@@ -34,7 +34,11 @@ class SoftEtherClient {
     var externalHandle: Long = 0
 
     init {
-        System.loadLibrary("softether")
+        try {
+            System.loadLibrary("softether")
+        } catch (e: UnsatisfiedLinkError) {
+            Log.w(tag, "Native softether library unavailable in this build: ${e.message}")
+        }
     }
 
     /**

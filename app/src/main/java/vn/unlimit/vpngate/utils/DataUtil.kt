@@ -43,7 +43,7 @@ class DataUtil(context: Context?) {
         try {
             mContext = context
             sharedPreferencesSetting = mContext!!.getSharedPreferences(
-                "vpn_setting_data_" + BuildConfig.FLAVOR,
+                "vpn_setting_data_pro",
                 Context.MODE_PRIVATE
             )
             gson = Gson()
