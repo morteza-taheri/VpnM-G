@@ -119,6 +119,11 @@ import vn.unlimit.vpngate.utils.DnsPresets
 import vn.unlimit.vpngate.utils.IranIpRulesRepository
 import kotlinx.coroutines.CancellationException
 import vn.unlimit.routing.IpCidr
+import android.net.Uri
+import androidx.compose.material3.CircularProgressIndicator
+import vn.unlimit.vpngate.BuildConfig
+import vn.unlimit.vpngate.update.AppUpdateChecker
+import vn.unlimit.vpngate.update.AppUpdateDecision
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.utils.ExcludeAppsManager
 import vn.unlimit.vpngate.viewmodels.ConnectionListViewModel
@@ -157,24 +162,24 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val excludeAppsManager = remember { ExcludeAppsManager(context) }
 
-    // Emergency bootstrap sources: these are fetched only when both the
-    // stored VPN Gate list and enabled manual-server list are empty.
+    // Emergency bootstrap sources: automatically fetched on first launch when the
+    // local server list is empty, and fetchable anytime via the manual Fetch button.
     val connectionListViewModel: ConnectionListViewModel = viewModel()
     val emergencySources by connectionListViewModel.emergencySources.collectAsState()
+    val emergencyFetchBusy by connectionListViewModel.emergencyFetchBusy.collectAsState()
     var emergencyUrlInput by remember { mutableStateOf("") }
     var emergencyLabelInput by remember { mutableStateOf("") }
 
-    // Z1-IMPL-D (Roadmap §12.5.2 item D): rows created by the old manual-add
-    // form. v1.0.54 (§1.6.49) PART 4 replaced that form with CSV import, but
-    // these rows are still listed here so nobody's data disappears.
+    // Manual & CSV imported servers
     val manualServers by connectionListViewModel.manualServers.collectAsState()
-    // v1.0.54 (§1.6.49) PART 4: imported CSV servers.
     val importedServers by connectionListViewModel.importedServers.collectAsState()
     var csvTextInput by remember { mutableStateOf("") }
     var importSummary by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
 
-    // BLOCK v1.0.76 manual update check now lives on the About screen.
+    // App update check state (consolidated under Updates & Server Sources)
+    var updateCheckBusy by remember { mutableStateOf(false) }
+    var updateCheckDecision by remember { mutableStateOf<AppUpdateDecision?>(null) }
 
     // ---- Setting states
     var notifySpeed by remember {
@@ -530,47 +535,12 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // ---------------- Connection section
+            // ---------------- 1. Connection & Protocols
             item {
-                SettingsSection(title = stringResource(R.string.status),
-                    icon = Icons.Outlined.Speed,
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_connection),
+                    icon = Icons.Outlined.Hub,
                 ) {
-                    SettingSwitchRow(
-                        title = stringResource(R.string.enable_notification_speed),
-                        subtitle = stringResource(R.string.enable_notification_speed_hint),
-                        icon = Icons.Outlined.Speed,
-                        checked = notifySpeed,
-                        onChecked = {
-                            notifySpeed = it
-                            Toast.makeText(context, applyNextConnectionNote, Toast.LENGTH_SHORT).show()
-                            dataUtil.setBooleanSetting(DataUtil.SETTING_NOTIFY_SPEED, it)
-                        },
-                    )
-                    SettingDivider()
-                    SettingSwitchRow(
-                        title = stringResource(R.string.setting_disconnect_notifications),
-                        subtitle = stringResource(R.string.setting_disconnect_notifications_hint),
-                        icon = Icons.Outlined.Notifications,
-                        checked = notifyDisconnectErrors,
-                        onChecked = {
-                            notifyDisconnectErrors = it
-                            dataUtil.setBooleanSetting(DataUtil.SETTING_NOTIFY_DISCONNECT_ERRORS, it)
-                            NotificationPolicy.applyNotificationPreferences(dataUtil, context)
-                        },
-                    )
-                    SettingDivider()
-                    SettingSwitchRow(
-                        title = stringResource(R.string.setting_auto_mode_progress_notification),
-                        subtitle = stringResource(R.string.setting_auto_mode_progress_notification_hint),
-                        icon = Icons.Outlined.Notifications,
-                        checked = notifyAutoModeProgress,
-                        onChecked = {
-                            notifyAutoModeProgress = it
-                            dataUtil.setBooleanSetting(DataUtil.SETTING_NOTIFY_AUTO_MODE_PROGRESS, it)
-                            NotificationPolicy.applyNotificationPreferences(dataUtil, context)
-                        },
-                    )
-                    SettingDivider()
                     SettingSwitchRow(
                         title = stringResource(R.string.use_domain_label),
                         subtitle = stringResource(R.string.use_domain_hint),
@@ -581,22 +551,78 @@ fun SettingsScreen(
                             dataUtil.setBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, it)
                         },
                     )
-                    // v1.0.54 (§1.6.47) PART 2.1: the "Include UDP server"
-                    // switch is GONE. UDP servers are always shown and always
-                    // included — that was the switch's default, so this is the
-                    // default made permanent rather than a behaviour change.
-                    //
-                    // v1.0.54 PART 2.2: the "Block Ads (Pro only)" switch is
-                    // GONE too, with its DNS preset and its flavor gating.
+                    SettingDivider()
+                    SettingValueRow(
+                        title = stringResource(R.string.setting_softether_max_connections_label),
+                        value = stringResource(
+                            R.string.setting_softether_max_connections_value,
+                            softetherMaxConnections,
+                        ),
+                        icon = Icons.Outlined.Hub,
+                        onClick = { showSoftetherConnectionsPicker = true },
+                    )
+                    SettingDivider()
+                    SettingActionRow(
+                        title = stringResource(R.string.setting_excluded_apps_label),
+                        subtitle = stringResource(R.string.exclude_apps_text, excludedAppsCount),
+                        icon = Icons.Outlined.Apps,
+                        onClick = { showExcludedApps = true },
+                    )
                 }
             }
 
-            // ---------------- DNS section
+            // ---------------- 2. Auto Connect
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.auto_mode),
+                    icon = Icons.Outlined.Reorder,
+                ) {
+                    SettingValueRow(
+                        title = stringResource(R.string.setting_auto_protocol_priority_wifi),
+                        value = dataUtil.getAutoModeProtocolPriority(NetworkType.WIFI)
+                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
+                            .ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
+                        icon = Icons.Outlined.Reorder,
+                        onClick = { showWifiProtocolPriorityDialog = true },
+                    )
+                    SettingDivider()
+                    SettingValueRow(
+                        title = stringResource(R.string.setting_auto_protocol_priority_mobile_data),
+                        value = dataUtil.getAutoModeProtocolPriority(NetworkType.CELLULAR)
+                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
+                            .ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
+                        icon = Icons.Outlined.Reorder,
+                        onClick = { showCellularProtocolPriorityDialog = true },
+                    )
+                    SettingDivider()
+                    SettingValueRow(
+                        title = stringResource(R.string.setting_auto_timeout_label),
+                        subtitle = stringResource(R.string.setting_auto_timeout_subtitle),
+                        value = "$autoTimeout s",
+                        icon = Icons.Outlined.Timer,
+                        onClick = { showAutoTimeoutPicker = true },
+                    )
+                    SettingDivider()
+                    SettingValueRow(
+                        title = stringResource(R.string.setting_auto_max_attempts_label),
+                        subtitle = stringResource(R.string.setting_auto_max_attempts_subtitle),
+                        value = stringResource(
+                            R.string.setting_auto_max_attempts_value,
+                            autoMaxAttempts,
+                        ),
+                        icon = Icons.Outlined.Refresh,
+                        onClick = { showAutoMaxAttemptsPicker = true },
+                    )
+                }
+            }
+
+            // ---------------- 3. DNS & Split Routing
             if (!showImportOptions) {
                 item {
-                    SettingsSection(title = stringResource(R.string.dns_setting_label),
-                    icon = Icons.Outlined.Dns,
-                ) {
+                    SettingsSection(
+                        title = stringResource(R.string.dns_setting_label),
+                        icon = Icons.Outlined.Dns,
+                    ) {
                         SettingSwitchRow(
                             title = stringResource(R.string.dns_setting_label),
                             subtitle = stringResource(R.string.dns_setting_hint),
@@ -605,10 +631,6 @@ fun SettingsScreen(
                             onChecked = {
                                 useCustomDns = it
                                 dataUtil.setBooleanSetting(DataUtil.USE_CUSTOM_DNS, it)
-                                // v1.0.54 (§1.6.47) PART 2.2: the mutual
-                                // exclusion with the removed Block-Ads switch
-                                // is gone; Custom DNS is now the only DNS
-                                // choice in the app.
                                 prefs.edit().apply {
                                     if (it) {
                                         putBoolean(kittoku.osc.preference.OscPrefKey.DNS_DO_USE_CUSTOM_SERVER.toString(), true)
@@ -644,29 +666,15 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                // Preset radio group. Selecting one fills both fields;
-                                // "Custom" leaves whatever the user typed alone.
                                 val presetOptions: List<Pair<String, String>> =
                                     DnsPresets.all.map { it.id to stringResource(it.labelRes) } +
-                                            (DnsPresets.ID_CUSTOM to stringResource(R.string.dns_preset_custom))
+                                        (DnsPresets.ID_CUSTOM to stringResource(R.string.dns_preset_custom))
                                 presetOptions.forEach { (id, label) ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .selectable(
-                                                    selected = dnsPresetId == id,
-                                                    onClick = {
-                                                        dnsPresetId = id
-                                                        DnsPresets.byId(id)?.let { preset ->
-                                                            dns1 = preset.primary
-                                                            dns2 = preset.secondary
-                                                        }
-                                                    },
-                                                )
-                                                .padding(vertical = 2.dp),
-                                        ) {
-                                            RadioButton(
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .selectable(
                                                 selected = dnsPresetId == id,
                                                 onClick = {
                                                     dnsPresetId = id
@@ -676,10 +684,22 @@ fun SettingsScreen(
                                                     }
                                                 },
                                             )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                                        }
+                                            .padding(vertical = 2.dp),
+                                    ) {
+                                        RadioButton(
+                                            selected = dnsPresetId == id,
+                                            onClick = {
+                                                dnsPresetId = id
+                                                DnsPresets.byId(id)?.let { preset ->
+                                                    dns1 = preset.primary
+                                                    dns2 = preset.secondary
+                                                }
+                                            },
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(label, style = MaterialTheme.typography.bodyMedium)
                                     }
+                                }
                                 OutlinedTextField(
                                     value = dns1,
                                     onValueChange = {
@@ -751,7 +771,6 @@ fun SettingsScreen(
                 }
             }
 
-            // ---------------- Split routing section
             item {
                 SettingsSection(
                     title = stringResource(R.string.setting_split_routing_title),
@@ -888,117 +907,45 @@ fun SettingsScreen(
                 }
             }
 
-            // ---------------- Auto Mode section
+            // ---------------- 4. Updates & Server Sources (consolidated)
             item {
-                SettingsSection(title = stringResource(R.string.auto_mode),
-                    icon = Icons.Outlined.Reorder,
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_updates_sources),
+                    icon = Icons.Outlined.CloudDownload,
                 ) {
-                    // Each physical network has its own persisted protocol order.
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_auto_protocol_priority_wifi),
-                        value = dataUtil.getAutoModeProtocolPriority(NetworkType.WIFI)
-                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
-                            .ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
-                        icon = Icons.Outlined.Reorder,
-                        onClick = { showWifiProtocolPriorityDialog = true },
-                    )
-                    SettingDivider()
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_auto_protocol_priority_mobile_data),
-                        value = dataUtil.getAutoModeProtocolPriority(NetworkType.CELLULAR)
-                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
-                            .ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
-                        icon = Icons.Outlined.Reorder,
-                        onClick = { showCellularProtocolPriorityDialog = true },
-                    )
-                    SettingDivider()
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_auto_timeout_label),
-                        subtitle = stringResource(R.string.setting_auto_timeout_subtitle),
-                         value = "$autoTimeout s",
-                        icon = Icons.Outlined.Timer,
-                        onClick = { showAutoTimeoutPicker = true },
-                    )
-                    SettingDivider()
-                    // v1.0.88: the per-server reconnect budget. Sits directly
-                    // under the connection timeout because the two together
-                    // decide how long one bad server can hold up Auto Mode:
-                    // `attempts × timeout` is the worst case before it moves on.
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_auto_max_attempts_label),
-                        subtitle = stringResource(R.string.setting_auto_max_attempts_subtitle),
-                        value = stringResource(
-                            R.string.setting_auto_max_attempts_value,
-                            autoMaxAttempts,
-                        ),
+                    SettingActionRow(
+                        title = stringResource(R.string.update_check_button),
+                        subtitle = if (updateCheckBusy) {
+                            stringResource(R.string.setting_app_update_checking)
+                        } else {
+                            stringResource(
+                                R.string.update_check_button_subtitle,
+                                BuildConfig.VERSION_NAME,
+                                BuildConfig.VERSION_CODE,
+                            )
+                        },
                         icon = Icons.Outlined.Refresh,
-                        onClick = { showAutoMaxAttemptsPicker = true },
-                    )
-                    SettingDivider()
-                    // v1.0.52 (§1.6.44) TASK B.1: "Auto-Reconnect in Auto Mode"
-                    // moved to the Auto Connect screen, where the behaviour it
-                    // governs actually happens. Same key, same default.
-                    //
-                    // v1.0.52 TASK A.1: the "try tunnel first for server-list
-                    // update" switch was removed — the collector routes itself.
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_softether_max_connections_label),
-                        value = stringResource(
-                            R.string.setting_softether_max_connections_value,
-                            softetherMaxConnections,
-                        ),
-                        icon = Icons.Outlined.Hub,
-                        onClick = { showSoftetherConnectionsPicker = true },
-                    )
-                    SettingDivider()
-                    // BLOCK v1.0.86: how many servers the retained list may hold.
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_server_list_cap_label),
-                        subtitle = stringResource(
-                            R.string.setting_server_list_cap_subtitle,
-                            serverListCap / 2,
-                        ),
-                        value = context.getString(
-                            R.string.setting_server_list_cap_value,
-                            serverListCap,
-                        ),
-                        icon = Icons.Outlined.Dns,
-                        onClick = { showServerListCapPicker = true },
-                    )
-                    SettingDivider()
-                    // BLOCK v1.0.81: purge the catalogue, keeping the tunnel.
-                    SettingActionRow(
-                        title = stringResource(R.string.setting_purge_servers_label),
-                        subtitle = stringResource(R.string.setting_purge_servers_subtitle),
-                        icon = Icons.Outlined.DeleteOutline,
-                        onClick = { showPurgeServersConfirm = true },
-                    )
-                    SettingDivider()
-                    SettingActionRow(
-                        title = stringResource(R.string.setting_excluded_apps_label),
-                        subtitle = stringResource(R.string.exclude_apps_text, excludedAppsCount),
-                        icon = Icons.Outlined.Apps,
-                        onClick = { showExcludedApps = true },
-                    )
-                }
-            }
-
-            // ---------------- Cache section
-            item {
-                SettingsSection(title = stringResource(R.string.setting_cache_label),
-                    icon = Icons.Outlined.DeleteOutline,
-                ) {
-                    // v1.0.54 (§1.6.47) PART 2.3: "Cache save time" and
-                    // "Cache will auto clear at" are gone. Exactly one manual
-                    // control remains, and it clears transient files only —
-                    // never the server dataset, imported/manual servers,
-                    // emergency sources, excluded apps or settings.
-                    SettingActionRow(
-                        title = stringResource(R.string.setting_cache_clear_label),
-                        subtitle = stringResource(R.string.setting_cache_clear_subtitle),
-                        icon = Icons.Outlined.DeleteOutline,
-                        actionLabel = stringResource(R.string.setting_cache_clear),
-                        onClick = { clearListServerCache(true) },
+                        actionLabel = if (updateCheckBusy) {
+                            stringResource(R.string.setting_app_update_checking)
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            if (!updateCheckBusy) {
+                                scope.launch {
+                                    updateCheckBusy = true
+                                    updateCheckDecision = try {
+                                        withContext(Dispatchers.IO) {
+                                            AppUpdateChecker().check()
+                                        }
+                                    } catch (e: Exception) {
+                                        AppUpdateDecision.Unknown(e.message ?: "error")
+                                    } finally {
+                                        updateCheckBusy = false
+                                    }
+                                }
+                            }
+                        },
                     )
                     SettingDivider()
                     SettingValueRow(
@@ -1016,8 +963,19 @@ fun SettingsScreen(
                         title = stringResource(R.string.setting_server_update_timeout_label),
                         value = stringResource(R.string.setting_server_update_timeout_value, serverUpdateTimeout),
                         subtitle = stringResource(R.string.setting_server_update_timeout_subtitle),
-                        icon = Icons.Outlined.Schedule,
+                        icon = Icons.Outlined.Timer,
                         onClick = { showServerUpdateTimeoutPicker = true },
+                    )
+                    SettingDivider()
+                    SettingSwitchRow(
+                        title = stringResource(R.string.setting_download_vpn_gate_csv),
+                        subtitle = stringResource(R.string.setting_download_vpn_gate_csv_hint),
+                        icon = Icons.Outlined.CloudDownload,
+                        checked = downloadVpnGateCsv,
+                        onChecked = {
+                            downloadVpnGateCsv = it
+                            dataUtil.setDownloadVpnGateCsv(it)
+                        },
                     )
                     SettingDivider()
                     SettingSwitchRow(
@@ -1031,32 +989,85 @@ fun SettingsScreen(
                         },
                     )
                     SettingDivider()
-                    SettingSwitchRow(
-                        title = stringResource(R.string.setting_download_vpn_gate_csv),
-                        subtitle = stringResource(R.string.setting_download_vpn_gate_csv_hint),
-                        icon = Icons.Outlined.CloudDownload,
-                        checked = downloadVpnGateCsv,
-                        onChecked = {
-                            downloadVpnGateCsv = it
-                            dataUtil.setDownloadVpnGateCsv(it)
-                        },
+                    SettingValueRow(
+                        title = stringResource(R.string.setting_server_list_cap_label),
+                        subtitle = stringResource(
+                            R.string.setting_server_list_cap_subtitle,
+                            serverListCap / 2,
+                        ),
+                        value = context.getString(
+                            R.string.setting_server_list_cap_value,
+                            serverListCap,
+                        ),
+                        icon = Icons.Outlined.Dns,
+                        onClick = { showServerListCapPicker = true },
                     )
                 }
             }
 
-            // ---------------- Emergency Bootstrap Sources (empty local list only)
+            // ---------------- 5. Emergency & Import (manual Fetch button, NO enable/disable toggle)
             item {
-                SettingsSection(title = stringResource(R.string.emergency_source_title),
-                    icon = Icons.Outlined.Language,
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_emergency_import),
+                    icon = Icons.Outlined.FileUpload,
                 ) {
                     Text(
-                        text = stringResource(R.string.emergency_source_summary),
+                        text = stringResource(R.string.emergency_source_auto_empty_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
+                    // Prominent manual Fetch Emergency List button
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) {
+                        Button(
+                            enabled = !emergencyFetchBusy,
+                            onClick = {
+                                scope.launch {
+                                    val result = connectionListViewModel.fetchEmergencyServersNow(null)
+                                    val message = when {
+                                        result.fetchedCount > 0 -> context.getString(
+                                            R.string.emergency_fetch_success,
+                                            result.fetchedCount,
+                                            result.totalStored,
+                                        )
+                                        !result.error.isNullOrBlank() -> context.getString(
+                                            R.string.emergency_fetch_failed,
+                                            result.error,
+                                        )
+                                        else -> context.getString(R.string.emergency_fetch_empty)
+                                    }
+                                    snackbarHostState.showSnackbar(message)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            if (emergencyFetchBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.emergency_fetching))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.CloudDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.emergency_fetch_now))
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     if (emergencySources.isEmpty()) {
                         Text(
                             text = stringResource(R.string.emergency_source_empty),
@@ -1093,16 +1104,35 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Switch(
-                                    checked = source.enabled,
-                                    onCheckedChange = {
-                                        connectionListViewModel.toggleEmergencySource(
-                                            source.url,
-                                            it,
-                                        )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                // Per-source Fetch icon button replaces the old enable/disable Switch
+                                IconButton(
+                                    enabled = !emergencyFetchBusy,
+                                    onClick = {
+                                        scope.launch {
+                                            val result = connectionListViewModel.fetchEmergencyServersNow(source.url)
+                                            val message = when {
+                                                result.fetchedCount > 0 -> context.getString(
+                                                    R.string.emergency_fetch_success,
+                                                    result.fetchedCount,
+                                                    result.totalStored,
+                                                )
+                                                !result.error.isNullOrBlank() -> context.getString(
+                                                    R.string.emergency_fetch_failed,
+                                                    result.error,
+                                                )
+                                                else -> context.getString(R.string.emergency_fetch_empty)
+                                            }
+                                            snackbarHostState.showSnackbar(message)
+                                        }
                                     },
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CloudDownload,
+                                        contentDescription = stringResource(R.string.emergency_fetch_source),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
                                         connectionListViewModel.removeEmergencySource(source.url)
@@ -1117,14 +1147,6 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    // v1.0.54 (§1.6.47) PART 2.5: the seeded default URL can be
-                    // deleted by the user, and the one-shot seed flag then
-                    // refuses to put it back (that is the documented policy: a
-                    // deletion is a decision). This is the way back — an
-                    // explicit, idempotent action rather than a re-seed. It
-                    // adds the same URL the publisher writes into
-                    // R.string.default_emergency_source_url and never touches
-                    // the user's other sources.
                     val defaultEmergencyUrl = stringResource(R.string.default_emergency_source_url)
                     if (emergencySources.none { it.url == defaultEmergencyUrl }) {
                         Row(
@@ -1197,9 +1219,9 @@ fun SettingsScreen(
                 }
             }
 
-            // ---------------- Import servers from CSV (v1.0.54 §1.6.49 PART 4)
             item {
-                SettingsSection(title = stringResource(R.string.manual_server_title),
+                SettingsSection(
+                    title = stringResource(R.string.manual_server_title),
                     icon = Icons.Outlined.FileUpload,
                 ) {
                     Text(
@@ -1220,7 +1242,6 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     } else {
-                        // Imported rows first: they are what this section is for.
                         importedServers.forEachIndexed { index, server ->
                             if (index > 0) SettingDivider()
                             Row(
@@ -1264,9 +1285,6 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        // Rows created by the old manual-add form. They keep
-                        // their enable switch and delete button, so the rewrite
-                        // takes no capability away.
                         manualServers.forEachIndexed { index, server ->
                             if (index > 0 || importedServers.isNotEmpty()) SettingDivider()
                             Row(
@@ -1372,31 +1390,77 @@ fun SettingsScreen(
                 }
             }
 
-            // ---------------- Optional server-history metadata
+            // ---------------- 6. Storage & Maintenance
             item {
                 SettingsSection(
-                    title = stringResource(R.string.setting_wifi_ssid_history_title),
-                    icon = Icons.Outlined.Wifi,
+                    title = stringResource(R.string.settings_section_maintenance),
+                    icon = Icons.Outlined.DeleteOutline,
+                ) {
+                    SettingActionRow(
+                        title = stringResource(R.string.setting_cache_clear_label),
+                        subtitle = stringResource(R.string.setting_cache_clear_subtitle),
+                        icon = Icons.Outlined.DeleteOutline,
+                        actionLabel = stringResource(R.string.setting_cache_clear),
+                        onClick = { clearListServerCache(true) },
+                    )
+                    SettingDivider()
+                    SettingActionRow(
+                        title = stringResource(R.string.setting_purge_servers_label),
+                        subtitle = stringResource(R.string.setting_purge_servers_subtitle),
+                        icon = Icons.Outlined.DeleteOutline,
+                        onClick = { showPurgeServersConfirm = true },
+                    )
+                }
+            }
+
+            // ---------------- 7. Notifications
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_notifications),
+                    icon = Icons.Outlined.Notifications,
                 ) {
                     SettingSwitchRow(
-                        title = stringResource(R.string.setting_wifi_ssid_history_label),
-                        subtitle = stringResource(R.string.setting_wifi_ssid_history_summary),
-                        icon = Icons.Outlined.Wifi,
-                        checked = recordWifiSsid,
-                        onChecked = { enabled ->
-                            if (enabled) showWifiSsidConsent = true
-                            else {
-                                (context.applicationContext as? App)?.disableWifiSsidRecording() ?: WifiSsidAccess.setEnabled(context, false)
-                                recordWifiSsid = false
-                            }
+                        title = stringResource(R.string.enable_notification_speed),
+                        subtitle = stringResource(R.string.enable_notification_speed_hint),
+                        icon = Icons.Outlined.Speed,
+                        checked = notifySpeed,
+                        onChecked = {
+                            notifySpeed = it
+                            Toast.makeText(context, applyNextConnectionNote, Toast.LENGTH_SHORT).show()
+                            dataUtil.setBooleanSetting(DataUtil.SETTING_NOTIFY_SPEED, it)
+                        },
+                    )
+                    SettingDivider()
+                    SettingSwitchRow(
+                        title = stringResource(R.string.setting_disconnect_notifications),
+                        subtitle = stringResource(R.string.setting_disconnect_notifications_hint),
+                        icon = Icons.Outlined.Notifications,
+                        checked = notifyDisconnectErrors,
+                        onChecked = {
+                            notifyDisconnectErrors = it
+                            dataUtil.setBooleanSetting(DataUtil.SETTING_NOTIFY_DISCONNECT_ERRORS, it)
+                            NotificationPolicy.applyNotificationPreferences(dataUtil, context)
+                        },
+                    )
+                    SettingDivider()
+                    SettingSwitchRow(
+                        title = stringResource(R.string.setting_auto_mode_progress_notification),
+                        subtitle = stringResource(R.string.setting_auto_mode_progress_notification_hint),
+                        icon = Icons.Outlined.Notifications,
+                        checked = notifyAutoModeProgress,
+                        onChecked = {
+                            notifyAutoModeProgress = it
+                            dataUtil.setBooleanSetting(DataUtil.SETTING_NOTIFY_AUTO_MODE_PROGRESS, it)
+                            NotificationPolicy.applyNotificationPreferences(dataUtil, context)
                         },
                     )
                 }
             }
 
-            // ---------------- Startup + Appearance
+            // ---------------- 8. Appearance & General
             item {
-                SettingsSection(title = stringResource(R.string.setting_theme_label),
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_appearance),
                     icon = Icons.Outlined.Palette,
                 ) {
                     SettingValueRow(
@@ -1420,10 +1484,33 @@ fun SettingsScreen(
                         icon = Icons.Outlined.Palette,
                         onClick = { showThemePicker = true },
                     )
+                }
+            }
+
+            // ---------------- 9. Privacy & Advanced
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.settings_section_privacy_advanced),
+                    icon = Icons.Outlined.Code,
+                ) {
+                    SettingSwitchRow(
+                        title = stringResource(R.string.setting_wifi_ssid_history_label),
+                        subtitle = stringResource(R.string.setting_wifi_ssid_history_summary),
+                        icon = Icons.Outlined.Wifi,
+                        checked = recordWifiSsid,
+                        onChecked = { enabled ->
+                            if (enabled) showWifiSsidConsent = true
+                            else {
+                                (context.applicationContext as? App)?.disableWifiSsidRecording()
+                                    ?: WifiSsidAccess.setEnabled(context, false)
+                                recordWifiSsid = false
+                            }
+                        },
+                    )
                     SettingDivider()
                     SettingSwitchRow(
                         title = stringResource(R.string.setting_developer_mode_label),
-                        subtitle = stringResource(R.string.setting_developer_mode_summary),
+                        subtitle = stringResource(R.string.setting_developer_mode_enhanced_hint),
                         icon = Icons.Outlined.Code,
                         checked = developerMode,
                         onChecked = {
@@ -1434,7 +1521,6 @@ fun SettingsScreen(
                         },
                     )
                 }
-
             }
         }
     }
@@ -1466,6 +1552,64 @@ fun SettingsScreen(
                 TextButton(onClick = { showWifiSsidConsent = false }) {
                     Text(stringResource(R.string.cancel))
                 }
+            },
+        )
+    }
+
+    updateCheckDecision?.let { decision ->
+        val titleRes: Int
+        val bodyText: String
+        when (decision) {
+            is AppUpdateDecision.UpToDate -> {
+                titleRes = R.string.update_check_up_to_date_title
+                bodyText = stringResource(
+                    R.string.update_check_up_to_date_body,
+                    BuildConfig.VERSION_NAME,
+                    BuildConfig.VERSION_CODE,
+                )
+            }
+            is AppUpdateDecision.UpdateAvailable -> {
+                titleRes = R.string.update_check_available_title
+                bodyText = stringResource(
+                    R.string.update_check_available_body,
+                    decision.manifest.versionName,
+                    decision.manifest.versionCode,
+                )
+            }
+            is AppUpdateDecision.Unknown -> {
+                titleRes = R.string.update_check_failed_title
+                bodyText = stringResource(R.string.update_check_failed_body)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { updateCheckDecision = null },
+            shape = RoundedCornerShape(26.dp),
+            title = { Text(stringResource(titleRes)) },
+            text = { Text(bodyText) },
+            confirmButton = {
+                if (decision is AppUpdateDecision.UpdateAvailable) {
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(decision.manifest.releasePageUrl)),
+                            )
+                        }
+                        updateCheckDecision = null
+                    }) { Text(stringResource(R.string.update_check_open_page)) }
+                } else {
+                    TextButton(onClick = { updateCheckDecision = null }) {
+                        Text(stringResource(R.string.update_check_later))
+                    }
+                }
+            },
+            dismissButton = if (decision is AppUpdateDecision.UpdateAvailable) {
+                {
+                    TextButton(onClick = { updateCheckDecision = null }) {
+                        Text(stringResource(R.string.update_check_later))
+                    }
+                }
+            } else {
+                null
             },
         )
     }

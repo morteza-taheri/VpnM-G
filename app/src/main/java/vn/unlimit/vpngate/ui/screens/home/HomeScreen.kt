@@ -322,7 +322,15 @@ fun HomeScreen(
             refreshView()
         }
         if (ServerListScreenPolicy.shouldLoadOnOpen(cachedCount)) {
-            connectionListViewModel.getAPIData()
+            val bootstrapped = connectionListViewModel.bootstrapEmergencyIfEmpty()
+            if (bootstrapped > 0) {
+                isError = false
+                noNetwork = false
+                contentVisible = true
+                refreshView()
+            } else {
+                connectionListViewModel.getAPIData()
+            }
         }
     }
     // A successful API load also flips content visible via the isLoading observer.

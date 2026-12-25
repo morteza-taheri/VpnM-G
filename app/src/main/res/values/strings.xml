@@ -551,4 +551,46 @@
     <string name="openvpn_profile_batch_current">Current server: %1$s</string>
 
     <string name="openvpn_profile_batch_cancelled">Profile update cancelled. Successfully downloaded profiles were kept.</string>
+
+    <!-- Reorganized Settings categories -->
+    <string name="settings_section_connection">Connection &amp; protocols</string>
+    <string name="settings_section_updates_sources">Updates &amp; server sources</string>
+    <string name="settings_section_emergency_import">Emergency &amp; import</string>
+    <string name="settings_section_maintenance">Storage &amp; maintenance</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_section_appearance">Appearance &amp; general</string>
+    <string name="settings_section_privacy_advanced">Privacy &amp; advanced</string>
+    <string name="setting_app_update_hint">Check for newer releases of the app and view release notes</string>
+    <string name="setting_app_update_checking">Checking…</string>
+    <string name="setting_developer_mode_enhanced_hint">Show the enhanced developer log console with filters, search, and auto-scroll on the Auto Connect screen</string>
+
+    <!-- Emergency manual fetch button -->
+    <string name="emergency_fetch_now">Fetch emergency server list</string>
+    <string name="emergency_fetch_source">Fetch this source</string>
+    <string name="emergency_fetching">Fetching emergency list…</string>
+    <string name="emergency_fetch_success">Fetched %1$d servers (%2$d total stored).</string>
+    <string name="emergency_fetch_empty">No valid servers were returned from the emergency source.</string>
+    <string name="emergency_fetch_failed">Emergency fetch failed: %1$s</string>
+    <string name="emergency_source_auto_empty_note">Automatically fetched on first launch whenever the local server list is empty. Tap the button above to refresh manually anytime.</string>
+
+    <!-- Modernized Developer Log Console -->
+    <string name="log_search_placeholder">Filter logs…</string>
+    <string name="log_controls_toggle">Log filters &amp; options</string>
+    <string name="log_pause">Pause capture</string>
+    <string name="log_resume">Resume capture</string>
+    <string name="log_expand">Expand console</string>
+    <string name="log_collapse">Collapse console</string>
+    <string name="log_share">Share logs</string>
+    <string name="log_auto_scroll">Auto-scroll</string>
+    <string name="log_timestamps">Timestamps</string>
+    <string name="log_source_tag">Source</string>
+    <string name="log_word_wrap">Wrap</string>
+    <string name="log_compact">Compact</string>
+    <string name="log_follow_protocol">Active protocol</string>
+    <string name="log_jump_bottom">Latest</string>
+    <string name="log_no_matches">No log lines match the current filter.</string>
+    <string name="log_reset_filters">Reset filters</string>
+    <string name="log_line_count">%1$d / %2$d lines</string>
+    <string name="log_status_live">LIVE</string>
+    <string name="log_status_paused">PAUSED</string>
 </resources>
