@@ -59,6 +59,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -66,6 +67,7 @@ import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.BuildConfig
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.update.AppUpdateChecker
 import vn.unlimit.vpngate.update.AppUpdateDecision
 
@@ -74,6 +76,7 @@ import vn.unlimit.vpngate.update.AppUpdateDecision
 @Composable
 fun AboutScreen() {
     val context = LocalContext.current
+    val metrics = rememberWindowMetrics()
     val appName = stringResource(R.string.app_name)
     val scope = rememberCoroutineScope()
     var updateCheckBusy by remember { mutableStateOf(false) }
@@ -113,8 +116,11 @@ fun AboutScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(
+                horizontal = metrics.screenPaddingHorizontal,
+                vertical = if (metrics.isCompactHeight) 10.dp else 14.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
             // Hero Identity Card
             item {
@@ -135,12 +141,15 @@ fun AboutScreen() {
                                     ),
                                 ),
                             )
-                            .padding(vertical = 24.dp, horizontal = 16.dp),
+                            .padding(
+                                vertical = if (metrics.isCompact) 16.dp else 24.dp,
+                                horizontal = metrics.cardPadding,
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(92.dp)
+                                .size(if (metrics.isCompact) 74.dp else 92.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
                             contentAlignment = Alignment.Center,
@@ -148,13 +157,17 @@ fun AboutScreen() {
                             Image(
                                 painter = painterResource(R.drawable.ic_app_logo),
                                 contentDescription = stringResource(R.string.app_icon),
-                                modifier = Modifier.size(68.dp),
+                                modifier = Modifier.size(if (metrics.isCompact) 54.dp else 68.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(if (metrics.isCompact) 10.dp else 14.dp))
                         Text(
                             appName,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            style = (if (metrics.isCompactWidth) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall)
+                                .copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Surface(
@@ -166,6 +179,8 @@ fun AboutScreen() {
                                 "${stringResource(R.string.version)} ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             )
                         }
@@ -174,6 +189,7 @@ fun AboutScreen() {
                             stringResource(R.string.about_copyright),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }

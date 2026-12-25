@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +65,7 @@ import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.ui.components.FlagImage
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.utils.AppConfig
 import vn.unlimit.vpngate.utils.ExcludeAppsManager
 
@@ -137,12 +140,16 @@ fun StatusScreen(
             }
         },
     ) { padding ->
+        val metrics = rememberWindowMetrics()
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(
+                horizontal = metrics.screenPaddingHorizontal,
+                vertical = if (metrics.isCompactHeight) 10.dp else 14.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
             item {
                 ConnectionCard(
@@ -235,6 +242,7 @@ fun StatusScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConnectionCard(
     isUp: Boolean,
@@ -249,6 +257,7 @@ private fun ConnectionCard(
     showCheckIp: Boolean,
     onCheckIp: () -> Unit,
 ) {
+    val metrics = rememberWindowMetrics()
     val accent = when {
         isUp -> ExtendedTheme.autoConnected
         connecting -> ExtendedTheme.autoConnecting
@@ -273,9 +282,14 @@ private fun ConnectionCard(
                         ),
                     ),
                 )
-                .padding(16.dp),
+                .padding(metrics.cardPadding),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = accent.copy(alpha = 0.16f),
@@ -302,10 +316,10 @@ private fun ConnectionCard(
                             ),
                             style = MaterialTheme.typography.labelLarge,
                             color = accent,
+                            maxLines = 1,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 if (protocol.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -315,6 +329,7 @@ private fun ConnectionCard(
                             text = protocol,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                     }
@@ -369,7 +384,11 @@ private fun ConnectionCard(
                             text = stringResource(R.string.status_assigned_ip),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = assignedIp,
@@ -378,6 +397,8 @@ private fun ConnectionCard(
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -413,19 +434,22 @@ private fun ConnectionCard(
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    val metrics = rememberWindowMetrics()
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(metrics.cardPadding)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (metrics.isCompactWidth) 10.dp else 12.dp))
             content()
         }
     }
@@ -433,35 +457,69 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun BigMetricRow(down: String, up: String, downLabel: String, upLabel: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BigMetric(
-            value = down,
-            label = downLabel,
-            tint = MaterialTheme.colorScheme.primary,
-            icon = {
-                Icon(
-                    Icons.Filled.ArrowDownward,
-                    null,
-                    Modifier.size(15.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            },
-            modifier = Modifier.weight(1f),
-        )
-        BigMetric(
-            value = up,
-            label = upLabel,
-            tint = MaterialTheme.colorScheme.secondary,
-            icon = {
-                Icon(
-                    Icons.Filled.ArrowUpward,
-                    null,
-                    Modifier.size(15.dp),
-                    tint = MaterialTheme.colorScheme.secondary,
-                )
-            },
-            modifier = Modifier.weight(1f),
-        )
+    val metrics = rememberWindowMetrics()
+    if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigMetric(
+                value = down,
+                label = downLabel,
+                tint = MaterialTheme.colorScheme.primary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowDownward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BigMetric(
+                value = up,
+                label = upLabel,
+                tint = MaterialTheme.colorScheme.secondary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowUpward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactWidth) 8.dp else 10.dp)) {
+            BigMetric(
+                value = down,
+                label = downLabel,
+                tint = MaterialTheme.colorScheme.primary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowDownward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            BigMetric(
+                value = up,
+                label = upLabel,
+                tint = MaterialTheme.colorScheme.secondary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowUpward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -473,13 +531,14 @@ private fun BigMetric(
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val metrics = rememberWindowMetrics()
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(0.5.dp, tint.copy(alpha = 0.25f)),
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(if (metrics.isCompactWidth) 11.dp else 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -496,17 +555,19 @@ private fun BigMetric(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (metrics.isCompactWidth) 8.dp else 10.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
+                style = (if (metrics.isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge).copy(
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -566,8 +627,11 @@ private fun InfoLine(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
@@ -576,6 +640,8 @@ private fun InfoLine(
             ),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

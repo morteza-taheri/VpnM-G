@@ -62,6 +62,7 @@ import vn.unlimit.vpngate.network.ReachabilityResult
 import vn.unlimit.vpngate.repository.OpenVpnProfileStatus
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.utils.DataUtil
 
 /** Highlight of the server the app is currently connecting to / connected to. */
@@ -111,6 +112,11 @@ fun ServerCard(
         else -> BorderStroke(0.75.dp, extended.cardBorder)
     }
 
+    val metrics = rememberWindowMetrics()
+    val flagSize = if (metrics.isCompactWidth) 34.dp else 40.dp
+    val hPad = if (metrics.isCompactWidth) 11.dp else 14.dp
+    val vPad = if (metrics.isCompactWidth) 10.dp else 13.dp
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -124,13 +130,13 @@ fun ServerCard(
         border = cardBorder,
         shadowElevation = if (highlight != null) 2.dp else 0.dp,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
+        Column(modifier = Modifier.padding(horizontal = hPad, vertical = vPad)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FlagImage(
                     url = "$baseUrl/images/flags/${connection.countryShort?.uppercase() ?: ""}.png",
                     countryCode = connection.countryShort,
-                    modifier = Modifier.size(40.dp),
-                    corner = 10.dp,
+                    modifier = Modifier.size(flagSize),
+                    corner = if (metrics.isCompactWidth) 8.dp else 10.dp,
                 )
                 Column(
                     modifier = Modifier
@@ -254,17 +260,19 @@ fun ServerCard(
             }
 
             // Secondary identity row: monospace IP, quality score, active/reachability badges
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
+            Spacer(modifier = Modifier.height(7.dp))
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     connection.ip ?: "",
-                    style = MonospaceStyle.copy(fontSize = 11.5.sp),
+                    style = MonospaceStyle.copy(fontSize = if (metrics.isCompactWidth) 10.5.sp else 11.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "·",
@@ -277,7 +285,6 @@ fun ServerCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.weight(1f))
                 highlight?.let {
                     ActiveServerBadge(it)
                 }
@@ -304,6 +311,7 @@ fun ServerCard(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = reachabilityColor,
+                            maxLines = 1,
                         )
                     }
                 }

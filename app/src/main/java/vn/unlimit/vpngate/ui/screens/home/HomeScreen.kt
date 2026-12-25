@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -93,6 +94,7 @@ import vn.unlimit.vpngate.ui.components.FullScreenNoNetwork
 import vn.unlimit.vpngate.ui.components.ServerCard
 import vn.unlimit.vpngate.ui.components.ServerCardHighlight
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.viewmodels.ConnectionListViewModel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -400,27 +402,34 @@ fun HomeScreen(
                                                 stringResource(R.string.server_list_last_updated, updatedFormatted)
                                             else -> stringResource(R.string.server_list_never_updated)
                                         }
+                                        val metrics = vn.unlimit.vpngate.ui.theme.rememberWindowMetrics()
                                         Column {
                                             Text(
                                                 text = stringResource(R.string.home),
-                                                style = MaterialTheme.typography.titleLarge,
+                                                style = if (metrics.isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = subtitleText,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             )
                                         }
                                     },
                                     actions = {
+                                        val metrics = vn.unlimit.vpngate.ui.theme.rememberWindowMetrics()
+                                        val actionBtnSize = if (metrics.isCompactWidth) 38.dp else 48.dp
                                         IconButton(
                                             onClick = { connectionListViewModel.getAPIData(isUserInitiated = true) },
                                             enabled = !isLoading,
+                                            modifier = Modifier.size(actionBtnSize),
                                         ) {
                                             if (isLoading) {
                                                 CircularProgressIndicator(
-                                                    modifier = Modifier.size(20.dp),
+                                                    modifier = Modifier.size(19.dp),
                                                     strokeWidth = 2.dp,
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
@@ -431,13 +440,19 @@ fun HomeScreen(
                                                 )
                                             }
                                         }
-                                        IconButton(onClick = { searchState.openSearch() }) {
+                                        IconButton(
+                                            onClick = { searchState.openSearch() },
+                                            modifier = Modifier.size(actionBtnSize),
+                                        ) {
                                             Icon(
                                                 Icons.Filled.Search,
                                                 contentDescription = stringResource(R.string.search),
                                             )
                                         }
-                                        IconButton(onClick = { showSortSheet = true }) {
+                                        IconButton(
+                                            onClick = { showSortSheet = true },
+                                            modifier = Modifier.size(actionBtnSize),
+                                        ) {
                                             Box {
                                                 Icon(
                                                     Icons.Filled.Sort,
@@ -459,7 +474,10 @@ fun HomeScreen(
                                                 }
                                             }
                                         }
-                                        IconButton(onClick = { showFilterSheet = true }) {
+                                        IconButton(
+                                            onClick = { showFilterSheet = true },
+                                            modifier = Modifier.size(actionBtnSize),
+                                        ) {
                                             Box {
                                                 Icon(
                                                     Icons.Filled.FilterList,

@@ -44,6 +44,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -121,6 +123,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -141,6 +144,7 @@ import vn.unlimit.vpngate.ui.components.FlagImage
 import vn.unlimit.vpngate.ui.screens.settings.SettingSwitchRow
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.utils.DataUtil
 import vn.unlimit.vpngate.viewmodels.AutoModeDisplayState
 import vn.unlimit.vpngate.viewmodels.AutoModeViewModel
@@ -470,12 +474,16 @@ fun AutoModeScreen(
             }
         },
     ) { padding ->
+        val metrics = rememberWindowMetrics()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(
+                    horizontal = metrics.autoModePaddingHorizontal,
+                    vertical = if (metrics.isCompactHeight) 6.dp else 12.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Hero Connection Button
@@ -488,7 +496,7 @@ fun AutoModeScreen(
                 onClick = { startAutoModeWithAllChecks() },
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(if (metrics.isCompactHeight) 14.dp else 24.dp))
 
             // Try Next Server Button
             // Active during Connecting, Connected (incl. external) and Error; disabled only when
@@ -502,7 +510,7 @@ fun AutoModeScreen(
                 enabled = canTryNext,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(metrics.buttonHeight),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -514,13 +522,15 @@ fun AutoModeScreen(
                 Icon(
                     Icons.Rounded.SkipNext,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(if (metrics.isCompactWidth) 18.dp else 20.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.auto_mode_try_next_server),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -536,7 +546,7 @@ fun AutoModeScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(if (metrics.isCompactHeight) 48.dp else 54.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable { countryMenuExpanded = true },
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -545,18 +555,18 @@ fun AutoModeScreen(
                     border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = if (metrics.isCompactWidth) 12.dp else 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             FlagImage(
                                 countryCode = selectedCountry.takeUnless { it == AutoModeEngine.COUNTRY_RANDOM },
-                                modifier = Modifier.size(30.dp),
+                                modifier = Modifier.size(if (metrics.isCompactWidth) 26.dp else 30.dp),
                                 corner = 8.dp,
                             )
                             Text(
@@ -564,6 +574,7 @@ fun AutoModeScreen(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(
@@ -1022,14 +1033,23 @@ private fun AutoConnectHeroButton(
         if (it.total > 0) "${it.attempt}/${it.total}" else null
     }
 
+    val metrics = rememberWindowMetrics()
+    val heroScale = metrics.heroScale
+    val outerBoxSize = metrics.heroOuterSize
+    val glowSize = 226.dp * heroScale
+    val canvasSize = 220.dp * heroScale
+    val haloSize = 176.dp * heroScale
+    val coreSize = 146.dp * heroScale
+    val iconSize = 60.dp * heroScale
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(top = 10.dp),
+        modifier = Modifier.padding(top = if (metrics.isCompactHeight) 4.dp else 10.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(260.dp)
+                .size(outerBoxSize)
                 .graphicsLayer {
                     translationX = shakeOffset.value * density
                 },
@@ -1039,20 +1059,20 @@ private fun AutoConnectHeroButton(
                 // Staggered dual expanding radar waves
                 Box(
                     modifier = Modifier
-                        .size(152.dp + (104.dp * ripple1))
+                        .size((152.dp + (104.dp * ripple1)) * heroScale)
                         .clip(CircleShape)
                         .border(
-                            width = 2.dp,
+                            width = (2f * heroScale).coerceAtLeast(1.4f).dp,
                             color = animPrimary.copy(alpha = (1f - ripple1) * 0.58f),
                             shape = CircleShape,
                         ),
                 )
                 Box(
                     modifier = Modifier
-                        .size(152.dp + (104.dp * ripple2))
+                        .size((152.dp + (104.dp * ripple2)) * heroScale)
                         .clip(CircleShape)
                         .border(
-                            width = 1.6.dp,
+                            width = (1.6f * heroScale).coerceAtLeast(1.1f).dp,
                             color = animSecondary.copy(alpha = (1f - ripple2) * 0.48f),
                             shape = CircleShape,
                         ),
@@ -1062,7 +1082,7 @@ private fun AutoConnectHeroButton(
             // Soft radial ambient glow behind button
             Box(
                 modifier = Modifier
-                    .size(226.dp)
+                    .size(glowSize)
                     .scale(outerAuraScale)
                     .clip(CircleShape)
                     .background(
@@ -1077,10 +1097,10 @@ private fun AutoConnectHeroButton(
             )
 
             // 2. Precision orbital Canvas layer tailored to each of the 4 states
-            Canvas(modifier = Modifier.size(220.dp)) {
+            Canvas(modifier = Modifier.size(canvasSize)) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val outerR = size.minDimension / 2f - 8.dp.toPx()
-                val innerR = outerR - 14.dp.toPx()
+                val outerR = size.minDimension / 2f - 8.dp.toPx() * heroScale
+                val innerR = outerR - 14.dp.toPx() * heroScale
 
                 when (state) {
                     is AutoModeState.Disconnected -> {
@@ -1227,7 +1247,7 @@ private fun AutoConnectHeroButton(
             // 3. Tactile halo glass disc around core button
             Box(
                 modifier = Modifier
-                    .size(176.dp)
+                    .size(haloSize)
                     .scale(if (state is AutoModeState.Connecting) connectingPulse else 1f)
                     .clip(CircleShape)
                     .background(
@@ -1248,7 +1268,7 @@ private fun AutoConnectHeroButton(
             // 4. Primary clickable circular button core with gradient + press spring
             Surface(
                 modifier = Modifier
-                    .size(146.dp)
+                    .size(coreSize)
                     .scale(pressScale)
                     .shadow(
                         elevation = when (state) {
@@ -1313,24 +1333,24 @@ private fun AutoConnectHeroButton(
                         label = "heroIconTransition",
                     ) { key ->
                         when (key) {
-                            1 -> ConnectingSpinner(modifier = Modifier.size(62.dp))
+                            1 -> ConnectingSpinner(modifier = Modifier.size(62.dp * heroScale))
                             2 -> Icon(
                                 imageVector = Icons.Rounded.Shield,
                                 contentDescription = stringResource(cfg.titleRes),
                                 tint = Color.White,
-                                modifier = Modifier.size(60.dp),
+                                modifier = Modifier.size(iconSize),
                             )
                             3 -> Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = stringResource(cfg.titleRes),
                                 tint = Color.White,
-                                modifier = Modifier.size(60.dp),
+                                modifier = Modifier.size(iconSize),
                             )
                             else -> Icon(
                                 imageVector = Icons.Rounded.PowerSettingsNew,
                                 contentDescription = stringResource(cfg.titleRes),
                                 tint = Color.White,
-                                modifier = Modifier.size(60.dp),
+                                modifier = Modifier.size(iconSize),
                             )
                         }
                     }
@@ -1418,6 +1438,7 @@ private data class StateConfig(
     val subtitleRes: Int,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServerInfoCard(
     hostname: String?,
@@ -1428,36 +1449,41 @@ private fun ServerInfoCard(
     attempt: Int?,
     total: Int?,
 ) {
+    val metrics = rememberWindowMetrics()
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 18.dp),
+            .padding(top = if (metrics.isCompactHeight) 12.dp else 18.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(metrics.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactWidth) 9.dp else 12.dp),
         ) {
             // Header: Host & IP
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = hostname ?: stringResource(R.string.auto_mode_server_name, "-"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = stringResource(R.string.auto_mode_server_ip, ip ?: "-"),
-                        style = MonospaceStyle.copy(fontSize = 12.sp),
+                        style = MonospaceStyle.copy(fontSize = if (metrics.isCompactWidth) 11.sp else 12.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (protocol.isNotBlank()) {
@@ -1471,27 +1497,43 @@ private fun ServerInfoCard(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                 }
             }
 
-            // Metrics row: Speed & Ping
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                MetricChip(
-                    icon = Icons.Rounded.Speed,
-                    label = stringResource(R.string.auto_mode_server_speed, speed / 1_000_000),
-                    modifier = Modifier.weight(1f),
-                )
-                MetricChip(
-                    icon = Icons.Rounded.NetworkCheck,
-                    label = stringResource(R.string.auto_mode_server_ping, ping),
-                    modifier = Modifier.weight(1f),
-                )
+            // Metrics row: Speed & Ping (stacks gracefully on very narrow width / large font)
+            if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricChip(
+                        icon = Icons.Rounded.Speed,
+                        label = stringResource(R.string.auto_mode_server_speed, speed / 1_000_000),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    MetricChip(
+                        icon = Icons.Rounded.NetworkCheck,
+                        label = stringResource(R.string.auto_mode_server_ping, ping),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MetricChip(
+                        icon = Icons.Rounded.Speed,
+                        label = stringResource(R.string.auto_mode_server_speed, speed / 1_000_000),
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricChip(
+                        icon = Icons.Rounded.NetworkCheck,
+                        label = stringResource(R.string.auto_mode_server_ping, ping),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             // Progress bar if attempting
@@ -1530,7 +1572,7 @@ private fun MetricChip(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             Icon(
                 icon,
@@ -1538,11 +1580,13 @@ private fun MetricChip(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
-            Spacer(modifier = Modifier.width(7.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -91,6 +91,7 @@ import kotlinx.coroutines.launch
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.automode.AutoModeLogStore
 import vn.unlimit.vpngate.automode.AutoModeState
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 
 private val ConsoleBackground = Color(0xFF070B14)
 private val ConsoleHeaderBg = Color(0xFF0E1525)
@@ -183,8 +184,11 @@ fun DeveloperLogPanel(
         }
     }
 
+    val metrics = rememberWindowMetrics()
+    val compactToolbar = metrics.widthDp < 380
+
     val consoleHeight by animateDpAsState(
-        targetValue = if (expanded) 460.dp else 270.dp,
+        targetValue = if (expanded) metrics.logExpandedHeight else metrics.logCollapsedHeight,
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "consoleHeight",
     )
@@ -212,65 +216,8 @@ fun DeveloperLogPanel(
         modifier = modifier,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // ── Header toolbar ──
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Terminal,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(9.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.auto_mode_log_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ConsoleTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .alpha(if (isPaused) 1f else liveDotAlpha)
-                                .clip(CircleShape)
-                                .background(statusDotColor),
-                        )
-                    }
-                    Text(
-                        text = stringResource(
-                            R.string.log_line_count,
-                            filteredLines.size,
-                            allLines.size,
-                        ),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontFeatureSettings = "tnum",
-                            fontSize = 10.5.sp,
-                        ),
-                        color = ConsoleTextMuted,
-                    )
-                }
-
-                // Pause / Resume
+            // ── Header toolbar (1 row on normal screens, clean 2 rows on narrow phones) ──
+            val actionButtons: @Composable () -> Unit = {
                 HeaderIconButton(
                     icon = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                     contentDescription = stringResource(
@@ -279,7 +226,6 @@ fun DeveloperLogPanel(
                     tint = if (isPaused) LevelWarnColor else ConsoleTextPrimary,
                     onClick = { AutoModeLogStore.setPaused(!isPaused) },
                 )
-                // Expand / Collapse height
                 HeaderIconButton(
                     icon = if (expanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
                     contentDescription = stringResource(
@@ -288,7 +234,6 @@ fun DeveloperLogPanel(
                     tint = ConsoleTextPrimary,
                     onClick = { expanded = !expanded },
                 )
-                // Filter / Settings Drawer toggle
                 HeaderIconButton(
                     icon = Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.log_controls_toggle),
@@ -296,7 +241,6 @@ fun DeveloperLogPanel(
                     highlighted = showControls,
                     onClick = { showControls = !showControls },
                 )
-                // Copy filtered
                 HeaderIconButton(
                     icon = Icons.Rounded.ContentCopy,
                     contentDescription = stringResource(R.string.auto_mode_log_copy),
@@ -320,7 +264,6 @@ fun DeveloperLogPanel(
                         }
                     },
                 )
-                // Share filtered
                 HeaderIconButton(
                     icon = Icons.Rounded.Share,
                     contentDescription = stringResource(R.string.log_share),
@@ -349,13 +292,87 @@ fun DeveloperLogPanel(
                         }
                     },
                 )
-                // Clear buffer
                 HeaderIconButton(
                     icon = Icons.Rounded.DeleteOutline,
                     contentDescription = stringResource(R.string.auto_mode_log_clear),
                     tint = LevelErrorColor.copy(alpha = 0.85f),
                     onClick = { AutoModeLogStore.clear() },
                 )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (compactToolbar) 10.dp else 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compactToolbar) 6.dp else 0.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Terminal,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.auto_mode_log_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ConsoleTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .alpha(if (isPaused) 1f else liveDotAlpha)
+                                    .clip(CircleShape)
+                                    .background(statusDotColor),
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.log_line_count,
+                                filteredLines.size,
+                                allLines.size,
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                                fontSize = 10.sp,
+                            ),
+                            color = ConsoleTextMuted,
+                        )
+                    }
+                    if (!compactToolbar) {
+                        actionButtons()
+                    }
+                }
+                if (compactToolbar) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actionButtons()
+                    }
+                }
             }
 
             // ── Collapsible specialized filter & display settings ──

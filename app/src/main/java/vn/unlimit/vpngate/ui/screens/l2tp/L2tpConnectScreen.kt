@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 
 /**
  * L2TP manual-setup guide: stepped cards with framed screenshots and
@@ -98,13 +99,19 @@ fun L2tpConnectScreen(
             }
         },
     ) { padding ->
+        val metrics = rememberWindowMetrics()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(PaddingValues(horizontal = 16.dp, vertical = 14.dp)),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(
+                    PaddingValues(
+                        horizontal = metrics.screenPaddingHorizontal,
+                        vertical = if (metrics.isCompactHeight) 10.dp else 14.dp,
+                    ),
+                ),
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
             Text(
                 stringResource(R.string.l2tp_connect_hint, hostName ?: ""),
@@ -210,13 +217,15 @@ private fun ValueCard(
                     label,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 SelectionContainer {
                     Text(
                         value,
                         style = MonospaceStyle.copy(
-                            fontSize = MaterialTheme.typography.titleMedium.fontSize,
+                            fontSize = MaterialTheme.typography.titleSmall.fontSize,
                             fontWeight = FontWeight.Bold,
                         ),
                         color = MaterialTheme.colorScheme.primary,

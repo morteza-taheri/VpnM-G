@@ -5,7 +5,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoMode
@@ -40,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -52,6 +55,7 @@ import vn.unlimit.vpngate.ui.screens.home.HomeScreen
 import vn.unlimit.vpngate.ui.screens.settings.SettingsScreen
 import vn.unlimit.vpngate.ui.screens.status.StatusScreen
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 
 object NavRoutes {
     const val HOME = "home"
@@ -140,6 +144,13 @@ fun AppRoot(
         }
     }
 
+    val metrics = rememberWindowMetrics()
+    val navLabelSize = when {
+        metrics.isVeryCompactWidth -> 9.5.sp
+        metrics.isCompactWidth -> 10.sp
+        else -> 11.sp
+    }
+
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
@@ -150,6 +161,7 @@ fun AppRoot(
                     color = ExtendedTheme.cardBorder,
                 )
                 NavigationBar(
+                    modifier = Modifier.height(metrics.bottomBarHeight),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = 0.dp,
                 ) {
@@ -162,12 +174,15 @@ fun AppRoot(
                                 Icon(
                                     if (selected) dest.selectedIcon else dest.unselectedIcon,
                                     contentDescription = stringResource(dest.labelRes),
+                                    modifier = Modifier.size(if (metrics.isCompactWidth) 20.dp else 23.dp),
                                 )
                             },
                             label = {
                                 Text(
                                     text = stringResource(dest.labelRes),
                                     style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = navLabelSize,
+                                        letterSpacing = if (metrics.isCompactWidth) 0.sp else 0.1.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     ),
                                     maxLines = 1,
@@ -175,7 +190,7 @@ fun AppRoot(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
-                            alwaysShowLabel = true,
+                            alwaysShowLabel = !metrics.isVeryCompactWidth || selected,
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,

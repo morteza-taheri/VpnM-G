@@ -72,6 +72,7 @@ import vn.unlimit.vpngate.ui.components.FlagImage
 import vn.unlimit.vpngate.ui.components.ProtocolBadge
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 
 /**
  * Detail screen: modern server profile hero, quick metric tiles, protocol badges,
@@ -145,12 +146,16 @@ fun DetailScreen(activity: DetailActivity) {
             }
         },
     ) { padding ->
+        val metrics = rememberWindowMetrics()
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(
+                horizontal = metrics.screenPaddingHorizontal,
+                vertical = if (metrics.isCompactHeight) 10.dp else 14.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
             // Hero server identity card
             item {
@@ -177,25 +182,25 @@ fun DetailScreen(activity: DetailActivity) {
                                     ),
                                 ),
                             )
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                            .padding(metrics.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactWidth) 10.dp else 14.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FlagImage(
                                 url = dataUtil.baseUrl + "/images/flags/" + (conn.countryShort?.uppercase() ?: "") + ".png",
                                 countryCode = conn.countryShort,
-                                modifier = Modifier.size(52.dp),
-                                corner = 14.dp,
+                                modifier = Modifier.size(if (metrics.isCompactWidth) 44.dp else 52.dp),
+                                corner = if (metrics.isCompactWidth) 11.dp else 14.dp,
                             )
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(start = 14.dp),
+                                    .padding(start = if (metrics.isCompactWidth) 11.dp else 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
                                     conn.countryLong ?: "",
-                                    style = MaterialTheme.typography.headlineSmall,
+                                    style = if (metrics.isCompactWidth) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -208,8 +213,10 @@ fun DetailScreen(activity: DetailActivity) {
                                 )
                                 Text(
                                     conn.ip ?: "",
-                                    style = MonospaceStyle.copy(fontSize = 12.sp),
+                                    style = MonospaceStyle.copy(fontSize = if (metrics.isCompactWidth) 11.sp else 12.sp),
                                     color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -224,32 +231,63 @@ fun DetailScreen(activity: DetailActivity) {
                                 if (state.showL2tpButton) ProtocolBadge("L2TP")
                             }
                         }
-                        // Quick 2x2 metric highlights
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            QuickStatTile(
-                                icon = Icons.Rounded.Speed,
-                                label = stringResource(R.string.speed),
-                                value = conn.calculateSpeed,
-                                tint = ExtendedTheme.autoConnected,
-                                modifier = Modifier.weight(1f),
-                            )
-                            QuickStatTile(
-                                icon = Icons.Rounded.NetworkCheck,
-                                label = stringResource(R.string.ping),
-                                value = conn.pingAsString,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            QuickStatTile(
-                                icon = Icons.Rounded.Storage,
-                                label = stringResource(R.string.session),
-                                value = conn.numVpnSessionAsString,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f),
-                            )
+                        // Quick metric highlights (reflow nicely on narrow phones or large fonts)
+                        if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                QuickStatTile(
+                                    icon = Icons.Rounded.Speed,
+                                    label = stringResource(R.string.speed),
+                                    value = conn.calculateSpeed,
+                                    tint = ExtendedTheme.autoConnected,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    QuickStatTile(
+                                        icon = Icons.Rounded.NetworkCheck,
+                                        label = stringResource(R.string.ping),
+                                        value = conn.pingAsString,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    QuickStatTile(
+                                        icon = Icons.Rounded.Storage,
+                                        label = stringResource(R.string.session),
+                                        value = conn.numVpnSessionAsString,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                QuickStatTile(
+                                    icon = Icons.Rounded.Speed,
+                                    label = stringResource(R.string.speed),
+                                    value = conn.calculateSpeed,
+                                    tint = ExtendedTheme.autoConnected,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                QuickStatTile(
+                                    icon = Icons.Rounded.NetworkCheck,
+                                    label = stringResource(R.string.ping),
+                                    value = conn.pingAsString,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                QuickStatTile(
+                                    icon = Icons.Rounded.Storage,
+                                    label = stringResource(R.string.session),
+                                    value = conn.numVpnSessionAsString,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -497,28 +535,55 @@ private fun QuickStatTile(
 
 @Composable
 private fun DetailRow(label: String, value: String, showDivider: Boolean = true) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum",
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-            textAlign = TextAlign.End,
-        )
+    val metrics = rememberWindowMetrics()
+    if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(0.44f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(0.56f),
+                textAlign = TextAlign.End,
+            )
+        }
     }
     if (showDivider) {
         HorizontalDivider(

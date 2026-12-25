@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Language
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.utils.DataUtil
 
 /** One selectable language in the first-run picker. */
@@ -77,17 +80,24 @@ fun FirstRunLanguagePicker(
                 ),
             ),
     ) {
+        val metrics = rememberWindowMetrics()
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = if (metrics.isCompactWidth) 16.dp else 24.dp,
+                    vertical = if (metrics.isCompactHeight) 18.dp else 32.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
+            val emblemSize = if (metrics.isCompact) 72.dp else 88.dp
+            val logoSize = if (metrics.isCompact) 50.dp else 62.dp
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(emblemSize)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
@@ -95,31 +105,32 @@ fun FirstRunLanguagePicker(
                 Image(
                     painter = painterResource(R.drawable.ic_app_logo),
                     contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier.size(62.dp),
+                    modifier = Modifier.size(logoSize),
                 )
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(if (metrics.isCompactHeight) 14.dp else 22.dp))
             Text(
                 text = stringResource(R.string.language_pick_title),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                style = (if (metrics.isCompactWidth) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall)
+                    .copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.language_pick_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(if (metrics.isCompactHeight) 18.dp else 28.dp))
             options.forEach { option ->
                 LanguageRow(
                     label = option.label,
                     selected = option.tag == systemTag,
                     onClick = { apply(option.tag) },
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (metrics.isCompactHeight) 10.dp else 12.dp))
             }
             LanguageRow(
                 label = stringResource(R.string.language_system_default),

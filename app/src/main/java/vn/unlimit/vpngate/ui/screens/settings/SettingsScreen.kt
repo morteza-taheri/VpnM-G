@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -90,6 +92,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -125,6 +128,7 @@ import vn.unlimit.vpngate.BuildConfig
 import vn.unlimit.vpngate.update.AppUpdateChecker
 import vn.unlimit.vpngate.update.AppUpdateDecision
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.utils.ExcludeAppsManager
 import vn.unlimit.vpngate.viewmodels.ConnectionListViewModel
 import java.text.DateFormat
@@ -140,11 +144,12 @@ private const val DEFAULT_SERVER_UPDATE_INTERVAL_INDEX = 5
  * Redesigned Settings screen: sleek, well-ordered Material 3 layout with compact
  * card groups, clean typography, consistent icons, and dialog pickers.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onNavigateHomeRequested: () -> Unit,
 ) {
+    val metrics = rememberWindowMetrics()
     val context = LocalContext.current
     // v1.0.71: resource lookups below go through LocalResources rather than
     // LocalContext.current so they stay configuration-aware. `context` is kept
@@ -532,7 +537,12 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = metrics.screenPaddingHorizontal,
+                top = 8.dp,
+                end = metrics.screenPaddingHorizontal,
+                bottom = 28.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // ---------------- 1. Connection & Protocols
@@ -1094,6 +1104,8 @@ fun SettingsScreen(
                                             ?: source.url,
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     if (!source.label.isNullOrBlank()) {
                                         Text(
@@ -1101,6 +1113,7 @@ fun SettingsScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -1256,6 +1269,7 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = buildString {
@@ -1345,10 +1359,10 @@ fun SettingsScreen(
                             maxLines = 10,
                             shape = RoundedCornerShape(12.dp),
                         )
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Button(
                                 onClick = {
