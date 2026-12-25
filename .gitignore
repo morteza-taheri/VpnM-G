@@ -1,0 +1,80 @@
+*.iml
+.gradle
+/local.properties
+/.idea/workspace.xml
+/.idea/libraries
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+app/release/
+.idea/
+/.blackbox/pubring.gpg~
+/.blackbox/pubring.kbx~
+/.blackbox/secring.gpg
+/keyStore/release.jks
+/app/google-services.json
+.kotlin/
+nohup.out
+
+# vpngate_collector.py outputs
+servers_all.json
+servers_softether.json
+servers_openvpn.json
+servers_sstp.json
+servers_l2tp.json
+servers_multiprotocol.json
+servers_ranked.json
+servers_softether_ranked.json
+servers_openvpn_ranked.json
+servers_sstp_ranked.json
+servers_l2tp_ranked.json
+# Lower-case `servers.csv` was the old scratch name for the collector output.
+# The app's emergency list is `Servers.csv` at the repository root and MUST be
+# committed — on Windows git matches ignore patterns case-insensitively, so the
+# negation below is required or the published file silently disappears.
+servers.csv
+!/Servers.csv
+collection_report.json
+diagnostics_report.json
+__pycache__/
+.pytest_cache/
+
+# Native build output. NDK/CMake drop CMakeCache.txt, *.o, *.ninja_*,
+# .ninja_log and configure_fingerprint.bin here, all of which embed absolute
+# machine paths and must never be committed.
+.cxx/
+.externalNativeBuild/
+**/build/intermediates/cxx/
+
+# Signing material that is generated locally, never committed.
+/debug.keystore
+
+# Local release APKs (built without the CI signing key)
+release-apks/
+
+
+# ── Cleanup (2026-11-01) ────────────────────────────────────────────────────
+# These were being produced into the working tree and cluttering the repo root.
+# `releases/` and `test-evidence/` now live OUTSIDE the project (see the note in
+# docs/reports/README-cleanup-2026-11-01.md) and must never be committed.
+releases/
+test-evidence/
+*.apk
+lint_*.log
+build_test_baseline.log
+
+# Ad-hoc device-analysis scratch dirs (.dv6, .dv7, ...).
+.dv*/
+
+# Scratch directory for local device/log analysis (logcat captures, pulled
+# databases, UI dumps). Can reach ~100 MB and must never be committed.
+.tmp/
+
+# Staging directory for release assets (five APKs, ~230 MB) and the release
+# notes that are uploaded to GitHub. Build output, never source.
+.release/
+
+# Renamed release APKs produced by scripts/prepare_release_assets.py
+# (VpnM-<version>-<abi>.apk). Build output, never source.
+/dist/

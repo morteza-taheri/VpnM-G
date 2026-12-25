@@ -1,0 +1,6 @@
+{
+  "name": "VPN Gate Connector",
+  "description": "Fast and reliable VPN client for VPN Gate servers with SoftEther, OpenVPN, and SSTP protocols.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
