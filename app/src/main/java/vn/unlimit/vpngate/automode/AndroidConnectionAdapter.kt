@@ -868,8 +868,9 @@ class AndroidConnectionAdapter(
             dnsServer = resolvePrimaryDns(),
             secondaryDnsServer = resolveSecondaryDns(),
             routes = listOf(Route("0.0.0.0", 0)),
-            mtu = 1500,
+            mtu = dataUtil.getSoftEtherMtu(),
             useTcp = useTcp,
+            useUdp = !useTcp,
             udpPort = conn.seUdpPort,
             udpOnly = isUdpOnly,
             connectTimeoutMs = nativeConnectTimeoutMs.toInt(),
@@ -877,10 +878,12 @@ class AndroidConnectionAdapter(
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
             maxConnections = dataUtil.getSoftEtherMaxConnections(),
+            fullDuplex = dataUtil.getSoftEtherFullDuplexOverride(),
             excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                 .map { it.packageName },
             splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
             bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, context),
+            udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java

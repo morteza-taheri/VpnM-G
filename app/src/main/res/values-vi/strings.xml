@@ -410,4 +410,37 @@
     <string name="openvpn_profile_batch_current">Máy chủ hiện tại: %1$s</string>
 
     <string name="openvpn_profile_batch_cancelled">Đã hủy cập nhật; các cấu hình tải thành công vẫn được giữ lại.</string>
+    <string name="setting_softether_speed_title">Tối ưu tốc độ SoftEther</string>
+    <string name="setting_softether_speed_subtitle">UDP Acceleration, Full-Duplex, MTU &amp; hướng dẫn</string>
+    <string name="setting_softether_udp_accel_label">UDP Acceleration</string>
+    <string name="setting_softether_udp_accel_auto">Tự động (khuyến nghị)</string>
+    <string name="setting_softether_udp_accel_auto_desc">Thử bật UDP Acceleration kể cả với máy chủ chỉ có TCP thông qua kênh điều khiển.</string>
+    <string name="setting_softether_udp_accel_hint_only">Chỉ khi máy chủ có cổng UDP</string>
+    <string name="setting_softether_udp_accel_hint_only_desc">Chỉ yêu cầu UDP Acceleration khi máy chủ công bố cổng UDP.</string>
+    <string name="setting_softether_udp_accel_off">Tắt (chỉ TCP)</string>
+    <string name="setting_softether_udp_accel_off_desc">Chỉ dùng TCP/TLS. Dùng cho mạng chặn hoặc giới hạn UDP.</string>
+    <string name="setting_softether_duplex_label">Chế độ Duplex</string>
+    <string name="setting_softether_duplex_auto_full">Tự động (mặc định Full-Duplex)</string>
+    <string name="setting_softether_duplex_full">Luôn Full-Duplex</string>
+    <string name="setting_softether_duplex_half">Luôn Half-Duplex</string>
+    <string name="setting_softether_duplex_desc">Full-Duplex dùng mỗi kết nối cho cả tải lên và tải xuống để đạt tốc độ tốt nhất.</string>
+    <string name="setting_softether_mtu_label">MTU đường hầm</string>
+    <string name="setting_softether_mtu_value">%1$d byte</string>
+    <string name="setting_softether_mtu_recommended">%1$d byte (khuyến nghị)</string>
+    <string name="setting_softether_mtu_desc">1400 giúp tránh phân mảnh gói tin. Giảm xuống 1280 nếu tải trang bị kẹt.</string>
+    <string name="setting_softether_max_connections_hint">Giá trị cao hơn (12–24) giúp tăng tốc trên máy chủ ping cao. Áp dụng ở lần kết nối tiếp theo.</string>
+    <string name="setting_softether_guide_title">Hướng dẫn nhanh</string>
+    <string name="setting_softether_guide_body">• Wi-Fi / cáp quang: UDP tự động · Full-Duplex · 16–24 kết nối · MTU 1400–1420\n• Dữ liệu di động: UDP tự động · Full-Duplex · 12–16 kết nối · MTU 1360–1400\n• Mạng hạn chế: Chỉ TCP · Half-Duplex · 8 kết nối · MTU 1280</string>
+    <string name="status_softether_telemetry_title">Liên kết SoftEther</string>
+    <string name="status_softether_udp_accel">UDP Accel</string>
+    <string name="status_softether_udp_active">Đang bật</string>
+    <string name="status_softether_udp_inactive">TCP / Tắt</string>
+    <string name="status_softether_udp_unreported">Tự động (không báo cáo)</string>
+    <string name="status_softether_udp_disabled">Đã tắt</string>
+    <string name="status_softether_connections">Kết nối</string>
+    <string name="status_softether_connections_live">%1$d / %2$d hoạt động</string>
+    <string name="status_softether_connections_requested">%1$d yêu cầu</string>
+    <string name="status_softether_mode_full">Full-Duplex</string>
+    <string name="status_softether_mode_half">Half-Duplex</string>
+    <string name="status_softether_mtu">MTU %1$d</string>
 </resources>

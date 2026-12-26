@@ -119,7 +119,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_definitions(softether PRIVATE SOFTETHER_PROFILE_TLS_LOCKS=1)
     target_compile_options(softether PRIVATE -g -O0)
 else()
-    target_compile_options(softether PRIVATE -O2)
+    target_compile_options(softether PRIVATE -O3)
     # Strip static symbols + debug info from the release shared library.
     target_link_options(softether PRIVATE -Wl,-s)
 endif()
@@ -177,6 +177,9 @@ if(BUILD_TESTING)
     # Compiler flags for test library
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         target_compile_definitions(softether_test PRIVATE SOFTETHER_PROFILE_TLS_LOCKS=1)
+        target_compile_options(softether_test PRIVATE -g -O0)
+    else()
+        target_compile_options(softether_test PRIVATE -O2)
     endif()
     target_compile_options(softether_test PRIVATE
         -Wall

@@ -33,6 +33,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -179,6 +182,8 @@ class SoftEtherVpnService : VpnService() {
             private set
         var lastTrafficSnapshot: SoftEtherTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
             private set
+        private val _runtimeTelemetry = MutableStateFlow<SoftEtherRuntimeTelemetry?>(null)
+        val runtimeTelemetry: StateFlow<SoftEtherRuntimeTelemetry?> = _runtimeTelemetry.asStateFlow()
         @Volatile
         var connectedSinceMs: Long = 0L
             private set
@@ -338,6 +343,10 @@ class SoftEtherVpnService : VpnService() {
             mainHandler.post {
                 trafficListeners.forEach { it.onSoftEtherTrafficUpdated(snapshot) }
             }
+        }
+
+        internal fun publishRuntimeTelemetry(telemetry: SoftEtherRuntimeTelemetry?) {
+            _runtimeTelemetry.value = telemetry
         }
     }
 
@@ -663,6 +672,7 @@ class SoftEtherVpnService : VpnService() {
         tunOwnership.releaseAll()
         
         unregisterNetworkReceiver()
+        publishRuntimeTelemetry(null)
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
         // NonCancellable: serviceScope is cancelled right below, but this
         // cleanup must still run to free the native connection.
@@ -972,6 +982,7 @@ if (sessionPolicy.isRunning) {
 
         Log.d(TAG, "Starting VPN with config: ${config.serverHost}:${config.serverPort}")
         lastTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
+        publishRuntimeTelemetry(null)
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
 
         // Store session name for use in notifications
@@ -1387,6 +1398,7 @@ if (sessionPolicy.isRunning) {
 
         // Send disconnect/error broadcast immediately so the UI reacts right away
         sendConnectionStateBroadcast(if (disconnectByError) STATE_ERROR else STATE_DISCONNECTED)
+        publishRuntimeTelemetry(null)
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
 
         // Cancel the connection coroutine so it won't interfere

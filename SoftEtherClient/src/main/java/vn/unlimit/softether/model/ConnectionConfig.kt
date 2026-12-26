@@ -14,6 +14,30 @@ enum class AuthMethod {
 }
 
 /**
+ * Controls whether SoftEther attempts UDP Acceleration for data transport.
+ */
+enum class UdpAccelerationPolicy {
+    /** Always request UDP Acceleration (even on TCP-only servers via TCP control channel). */
+    AUTO,
+    /** Request UDP Acceleration only when the server advertises a UDP port or UDP transport is selected. */
+    ONLY_ADVERTISED_UDP,
+    /** Disable UDP Acceleration and force pure TCP/TLS transport (for restrictive networks). */
+    OFF
+}
+
+/**
+ * Controls SoftEther half/full-duplex negotiation policy.
+ */
+enum class DuplexPolicy {
+    /** Prefer Full-Duplex by default; fall back to Half-Duplex only on severely constrained devices. */
+    AUTO_FULL,
+    /** Always request Full-Duplex (all TCP connections carry both directions). */
+    FULL,
+    /** Always request Half-Duplex (separate directional C2S/S2C connections). */
+    HALF
+}
+
+/**
  * Configuration for SoftEther VPN connection
  */
 data class ConnectionConfig(
@@ -27,7 +51,7 @@ data class ConnectionConfig(
     val prefixLength: Int = 24,
     val dnsServer: String = "8.8.8.8",
     val secondaryDnsServer: String = "8.8.4.4",
-    val mtu: Int = 1500,
+    val mtu: Int = 1400,
     val routes: List<Route> = listOf(Route("0.0.0.0", 0)), // Default route all traffic
     val localAddressV6: String = "",
     val prefixLengthV6: Int = 128,
@@ -49,16 +73,18 @@ data class ConnectionConfig(
     val clientVersion: String = "1.0.0",
     val clientBuild: Int = 1,
     // Target number of concurrent TCP connections requested in the login PACK.
-    // The native ceiling is 32; the app's fresh-install default is 8.
-    val maxConnections: Int = 8,
-    // Phase 17: manual override for half/full-duplex auto-selection.
-    // null = auto-select by device tier; true = force full-duplex (all BOTH);
+    // The native ceiling is 32; the app's fresh-install default is 16.
+    val maxConnections: Int = 16,
+    // Manual override for half/full-duplex auto-selection.
+    // null = auto-select (defaults to Full-Duplex on modern devices); true = force full-duplex;
     // false = force half-duplex (directional C2S/S2C split).
     val fullDuplex: Boolean? = null,
     // Split routing is opt-in; defaults preserve the historical route set.
     val splitRoutingEnabled: Boolean = false,
     // Numeric IPv4/IPv6 CIDRs that should bypass the VPN when enabled.
-    val bypassRoutes: List<Route> = emptyList()
+    val bypassRoutes: List<Route> = emptyList(),
+    // UDP Acceleration policy; defaults to AUTO (try UDP Acceleration even on TCP-only servers).
+    val udpAccelerationPolicy: UdpAccelerationPolicy = UdpAccelerationPolicy.AUTO
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -89,7 +115,9 @@ data class ConnectionConfig(
         country = parcel.readString() ?: "",
         isL2TPSupport = parcel.readByte() != 0.toByte(),
         isSSTPSupport = parcel.readByte() != 0.toByte(),
-        authMethod = AuthMethod.valueOf(parcel.readString() ?: AuthMethod.AUTO.name),
+        authMethod = runCatching {
+            AuthMethod.valueOf(parcel.readString() ?: AuthMethod.AUTO.name)
+        }.getOrDefault(AuthMethod.AUTO),
         clientProductName = parcel.readString() ?: "VPN Gate Connector",
         clientVersion = parcel.readString() ?: "1.0.0",
         clientBuild = parcel.readInt(),
@@ -102,7 +130,10 @@ data class ConnectionConfig(
             }
         },
         splitRoutingEnabled = parcel.readByte() != 0.toByte(),
-        bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList()
+        bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList(),
+        udpAccelerationPolicy = runCatching {
+            UdpAccelerationPolicy.valueOf(parcel.readString() ?: UdpAccelerationPolicy.AUTO.name)
+        }.getOrDefault(UdpAccelerationPolicy.AUTO)
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -145,6 +176,7 @@ data class ConnectionConfig(
         })
         parcel.writeByte(if (splitRoutingEnabled) 1 else 0)
         parcel.writeTypedList(bypassRoutes)
+        parcel.writeString(udpAccelerationPolicy.name)
     }
 
     override fun describeContents(): Int = 0

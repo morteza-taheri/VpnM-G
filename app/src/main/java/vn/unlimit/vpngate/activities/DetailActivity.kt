@@ -1541,19 +1541,22 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 dnsServer = resolvePrimaryDns(),
                 secondaryDnsServer = resolveSecondaryDns(),
                 routes = listOf(vn.unlimit.softether.model.Route("0.0.0.0", 0)),
-                mtu = 1500,
+                mtu = dataUtil.getSoftEtherMtu(),
                 excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                     .map { it.packageName },
                 isMetered = false,
                 useTcp = useTcp,
+                useUdp = !useTcp,
                 udpPort = mVpnGateConnection!!.seUdpPort,
                 udpOnly = isUdpOnly,
                 clientProductName = "VPN Gate Connector Pro",
                 clientVersion = BuildConfig.VERSION_NAME,
                 clientBuild = BuildConfig.VERSION_CODE,
                 maxConnections = dataUtil.getSoftEtherMaxConnections(),
+                fullDuplex = dataUtil.getSoftEtherFullDuplexOverride(),
                 splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
                 bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, applicationContext),
+                udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
             )
 
             val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0

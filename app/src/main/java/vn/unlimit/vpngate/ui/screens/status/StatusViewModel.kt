@@ -923,16 +923,21 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             dnsServer = resolvePrimaryDns(),
             secondaryDnsServer = resolveSecondaryDns(),
             routes = listOf(vn.unlimit.softether.model.Route("0.0.0.0", 0)),
-            mtu = 1500,
+            mtu = dataUtil.getSoftEtherMtu(),
             useTcp = useTcp,
+            useUdp = !useTcp,
             udpPort = mVpnGateConnection!!.seUdpPort,
             udpOnly = isUdpOnly,
             clientProductName = "VPN Gate Connector Pro",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
             maxConnections = dataUtil.getSoftEtherMaxConnections(),
+            fullDuplex = dataUtil.getSoftEtherFullDuplexOverride(),
             excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                 .map { it.packageName },
+            splitRoutingEnabled = vn.unlimit.vpngate.utils.SplitRoutingSettings.enabled(dataUtil),
+            bypassRoutes = vn.unlimit.vpngate.utils.SplitRoutingSettings.softEtherBypassRoutes(dataUtil, appContext),
+            udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
         )
         val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0
         SoftEtherVpnService.notificationTargetActivity =

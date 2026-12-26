@@ -474,15 +474,57 @@ class DataUtil(context: Context?) {
     }
 
     // SoftEther client concurrent TCP connections (1..32, native MAX_SE_CONNECTIONS).
-    //
-    // The app and native layers both default to 8. The protocol/native ceiling
-    // is 32; users may select any supported value from 1..32.
+    // Default is 16 to better saturate high-RTT mobile and broadband links.
     fun getSoftEtherMaxConnections(): Int =
         getIntSetting(SETTING_SOFTETHER_MAX_CONNECTIONS, DEFAULT_SOFTETHER_MAX_CONNECTIONS)
             .coerceIn(1, MAX_SOFTETHER_CONNECTIONS)
 
     fun setSoftEtherMaxConnections(value: Int) {
         setIntSetting(SETTING_SOFTETHER_MAX_CONNECTIONS, value.coerceIn(1, MAX_SOFTETHER_CONNECTIONS))
+    }
+
+    fun getSoftEtherUdpAccelerationPolicy(): vn.unlimit.softether.model.UdpAccelerationPolicy {
+        val raw = getStringSetting(
+            SETTING_SOFTETHER_UDP_ACCEL_POLICY,
+            vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO.name,
+        ) ?: return vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO
+        return runCatching {
+            vn.unlimit.softether.model.UdpAccelerationPolicy.valueOf(raw)
+        }.getOrDefault(vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO)
+    }
+
+    fun setSoftEtherUdpAccelerationPolicy(policy: vn.unlimit.softether.model.UdpAccelerationPolicy) {
+        setStringSetting(SETTING_SOFTETHER_UDP_ACCEL_POLICY, policy.name)
+    }
+
+    fun getSoftEtherDuplexPolicy(): vn.unlimit.softether.model.DuplexPolicy {
+        val raw = getStringSetting(
+            SETTING_SOFTETHER_DUPLEX_POLICY,
+            vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL.name,
+        ) ?: return vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL
+        return runCatching {
+            vn.unlimit.softether.model.DuplexPolicy.valueOf(raw)
+        }.getOrDefault(vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL)
+    }
+
+    fun setSoftEtherDuplexPolicy(policy: vn.unlimit.softether.model.DuplexPolicy) {
+        setStringSetting(SETTING_SOFTETHER_DUPLEX_POLICY, policy.name)
+    }
+
+    fun getSoftEtherFullDuplexOverride(): Boolean? = when (getSoftEtherDuplexPolicy()) {
+        vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL -> null
+        vn.unlimit.softether.model.DuplexPolicy.FULL -> true
+        vn.unlimit.softether.model.DuplexPolicy.HALF -> false
+    }
+
+    fun getSoftEtherMtu(): Int {
+        val stored = getIntSetting(SETTING_SOFTETHER_MTU, DEFAULT_SOFTETHER_MTU)
+        return if (stored in SOFTETHER_MTU_OPTIONS) stored else DEFAULT_SOFTETHER_MTU
+    }
+
+    fun setSoftEtherMtu(value: Int) {
+        val valid = if (value in SOFTETHER_MTU_OPTIONS) value else DEFAULT_SOFTETHER_MTU
+        setIntSetting(SETTING_SOFTETHER_MTU, valid)
     }
 
     /**
@@ -888,6 +930,9 @@ class DataUtil(context: Context?) {
          */
         const val SETTING_AUTO_RECONNECT_IN_AUTO_MODE: String = "SETTING_AUTO_RECONNECT_IN_AUTO_MODE"
         const val SETTING_SOFTETHER_MAX_CONNECTIONS: String = "SETTING_SOFTETHER_MAX_CONNECTIONS"
+        const val SETTING_SOFTETHER_UDP_ACCEL_POLICY: String = "SETTING_SOFTETHER_UDP_ACCEL_POLICY"
+        const val SETTING_SOFTETHER_DUPLEX_POLICY: String = "SETTING_SOFTETHER_DUPLEX_POLICY"
+        const val SETTING_SOFTETHER_MTU: String = "SETTING_SOFTETHER_MTU"
 
         /**
          * Default for "Enable speed/statistics in notify".
@@ -907,24 +952,15 @@ class DataUtil(context: Context?) {
          * upper bound is the native `MAX_SE_CONNECTIONS` (32).
          */
         /**
-         * BLOCK v1.0.80: the default moves 4 -> 8 (operator decision) now that the
-         * setting is fully wired — 8 is the highest value the multi-connection
-         * transport has actually carried at 0 % packet loss, and a fresh install
-         * asks for the same value the native layer would fall back to.
+         * Default target number of concurrent SoftEther TCP connections.
+         * Increased from 8 -> 16 to better saturate high-RTT links; native ceiling is 32.
          */
-        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 8
+        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 16
+        const val DEFAULT_SOFTETHER_MTU: Int = 1400
+        val SOFTETHER_MTU_OPTIONS: List<Int> = listOf(1280, 1360, 1400, 1420, 1500)
         /**
-         * BLOCK v1.0.80: 32 — the SoftEther protocol's documented maximum, and the
+         * 32 — the SoftEther protocol's documented maximum, and the
          * value the native layer accepts (MAX_SE_CONNECTIONS).
-         *
-         * The wiring is proven at any size (8/16/32 all reached the login PACK and
-         * the server accepted them); the data-plane quality above 8 is being
-         * measured by the operator, because ICMP ping is not a valid metric here
-         * (VPN-Gate servers block ICMP — it showed 100 % loss at 8 connections
-         * while HTTP through the same tunnel worked). A high value cannot wedge
-         * the session: the liveness watchdog grants a ramp-up grace scaled to the
-         * connection count and the additional-connect retries back off. Default
-         * stays 4.
          */
         const val MAX_SOFTETHER_CONNECTIONS: Int = 32
 

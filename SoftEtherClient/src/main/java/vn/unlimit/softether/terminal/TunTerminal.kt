@@ -1,4 +1,4 @@
-﻿package vn.unlimit.softether.terminal
+package vn.unlimit.softether.terminal
 
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
@@ -101,7 +101,6 @@ class TunTerminal(
 
         return try {
             outputStream.write(packet)
-            outputStream.flush()
             packet.size
         } catch (e: Exception) {
             Log.e(TAG, "Error writing to TUN", e)
@@ -120,7 +119,6 @@ class TunTerminal(
 
         return try {
             outputStream.write(buffer, offset, length)
-            outputStream.flush()
             length
         } catch (e: Exception) {
             Log.e(TAG, "Error writing to TUN", e)

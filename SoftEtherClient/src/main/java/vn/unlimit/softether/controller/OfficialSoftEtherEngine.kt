@@ -6,10 +6,12 @@ import android.os.Process
 import android.util.Log
 import org.softether.android.SeConfig
 import org.softether.android.SeNative
+import vn.unlimit.softether.SoftEtherRuntimeTelemetry
 import vn.unlimit.softether.model.AuthMethod
 import vn.unlimit.softether.model.ConnectionConfig
 import vn.unlimit.softether.model.ConnectionState
 import vn.unlimit.softether.model.Route
+import vn.unlimit.softether.model.UdpAccelerationPolicy
 import vn.unlimit.softether.security.ServerKey
 import vn.unlimit.softether.security.TofuDecision
 import vn.unlimit.softether.security.VerifyResult
@@ -104,6 +106,7 @@ internal object OfficialSoftEtherEngine {
             AuthMethod.AUTO -> if (config.password.isEmpty()) 0 else 1
         }
 
+        val tryUdpAccel = shouldEnableUdpAcceleration(config)
         se.host = config.serverHost.trim()
         se.port = effectivePort
         se.hub = config.virtualHub.ifBlank { "VPN" }
@@ -121,7 +124,7 @@ internal object OfficialSoftEtherEngine {
         se.halfConnection = !fullDuplex
         se.maxConnection = config.maxConnections.coerceIn(1, 32)
         se.disableNatTraversal = false
-        se.noUdpAcceleration = !config.useUdp && config.udpPort <= 0 && !config.udpOnly
+        se.noUdpAcceleration = !tryUdpAccel
         se.noRoutingTracking = true
         se.additionalConnectionInterval = 1
         se.macAddress = deriveStableMac(config.serverHost, config.serverPort)
@@ -131,9 +134,64 @@ internal object OfficialSoftEtherEngine {
             TAG,
             "Prepared SoftEther 5.2 CFG host=${se.host}:${se.port} hub=${se.hub} " +
                 "maxConn=${se.maxConnection} half=${se.halfConnection} " +
-                "udpAccel=${!se.noUdpAcceleration} core=${SeNative.coreVersion}",
+                "udpPolicy=${config.udpAccelerationPolicy} udpAccel=$tryUdpAccel " +
+                "mtu=${config.mtu} core=${SeNative.coreVersion}",
         )
         return se.toCfg()
+    }
+
+    internal fun shouldEnableUdpAcceleration(config: ConnectionConfig): Boolean =
+        when (config.udpAccelerationPolicy) {
+            UdpAccelerationPolicy.AUTO -> true
+            UdpAccelerationPolicy.ONLY_ADVERTISED_UDP ->
+                config.useUdp || config.udpPort > 0 || config.udpOnly
+            UdpAccelerationPolicy.OFF -> false
+        }
+
+    /**
+     * Build a live telemetry snapshot without fabricating values that the native
+     * core does not explicitly expose.
+     *
+     * Index `[6]` of `nativeGetConnInfo` is the peer cert SHA-1 digest (never logged
+     * or exposed here). If future or upstream builds embed self-describing tokens
+     * such as `udp_accel=true` or `connections=8`, they are parsed cleanly;
+     * otherwise `udpAccelActive` and `activeConnections` stay `null`.
+     */
+    internal fun parseRuntimeTelemetry(
+        connInfo: Array<String>?,
+        config: ConnectionConfig,
+        fullDuplexApplied: Boolean?,
+        engineName: String,
+    ): SoftEtherRuntimeTelemetry {
+        var udpAccelActive: Boolean? = null
+        var activeConnections: Int? = null
+        if (connInfo != null) {
+            for (raw in connInfo) {
+                val lower = raw.trim().lowercase()
+                if (lower.isEmpty()) continue
+                if (udpAccelActive == null && ("udp" in lower && "accel" in lower)) {
+                    udpAccelActive = when {
+                        "true" in lower || "yes" in lower || "active" in lower || "enabled" in lower || "on" == lower.substringAfter('=').trim() -> true
+                        "false" in lower || "no" in lower || "inactive" in lower || "disabled" in lower || "off" == lower.substringAfter('=').trim() -> false
+                        else -> null
+                    }
+                }
+                if (activeConnections == null &&
+                    (lower.startsWith("connections=") || lower.startsWith("num_connections=") || lower.startsWith("active_connections="))
+                ) {
+                    activeConnections = lower.substringAfter('=').trim().toIntOrNull()?.takeIf { it >= 0 }
+                }
+            }
+        }
+        return SoftEtherRuntimeTelemetry(
+            udpAccelActive = udpAccelActive,
+            activeConnections = activeConnections,
+            requestedConnections = config.maxConnections.coerceIn(1, 32),
+            fullDuplexApplied = fullDuplexApplied,
+            effectiveMtu = config.mtu,
+            udpAccelPolicyName = config.udpAccelerationPolicy.name,
+            engineName = engineName,
+        )
     }
 
     /**
