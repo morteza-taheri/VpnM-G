@@ -1192,6 +1192,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                         addrStr = trimmed.substring(0, slash);
                         prefix = Integer.parseInt(trimmed.substring(slash + 1));
                     }
+                    if (prefix < 0 || prefix > 128) continue;
                     InetAddress addr = InetAddress.getByName(addrStr);
                     if (addr instanceof Inet6Address) {
                         tc.mRoutesv6.addIPv6((Inet6Address) addr, prefix, false);
@@ -1205,6 +1206,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                         addrStr = trimmed.substring(0, slash);
                         prefix = Integer.parseInt(trimmed.substring(slash + 1));
                     }
+                    if (prefix < 0 || prefix > 32) continue;
                     CIDRIP cidr = new CIDRIP(addrStr, prefix);
                     cidr.normalise();
                     tc.mRoutes.addIP(cidr, false);
