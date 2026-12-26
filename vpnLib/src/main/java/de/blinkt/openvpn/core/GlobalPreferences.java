@@ -11,8 +11,8 @@ public class GlobalPreferences {
     boolean forceConnected = false;
     boolean initialImport = false;
 
-    /* will be set by AppRestrictions */
-    static GlobalPreferences instance = null;
+    /* will be set by AppRestrictions or host Application */
+    static volatile GlobalPreferences instance = null;
 
     GlobalPreferences(boolean minimalUi, boolean forceConnected, boolean initialImport)
     {
@@ -40,9 +40,11 @@ public class GlobalPreferences {
 
     static GlobalPreferences getInstance()
     {
-        if (instance == null)
-            throw new RuntimeException("Global preferences instance is not set");
-
-        return instance;
+        GlobalPreferences current = instance;
+        if (current == null) {
+            current = new GlobalPreferences(false, false, false);
+            instance = current;
+        }
+        return current;
     }
 }

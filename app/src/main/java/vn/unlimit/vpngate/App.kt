@@ -149,6 +149,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        de.blinkt.openvpn.core.GlobalPreferences.setInstance(false, false, false)
         appDatabase = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "vpn_gate_connector")
             .addMigrations(object : androidx.room.migration.Migration(1, 2) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
