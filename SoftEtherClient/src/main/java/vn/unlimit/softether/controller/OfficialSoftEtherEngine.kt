@@ -116,16 +116,13 @@ internal object OfficialSoftEtherEngine {
         se.dhcp = true
         se.useIpv4 = true
         se.useIpv6 = false
-        // Self-signed VPN Gate endpoints use TOFU pinning right after handshake
-        // (via nativeGetConnInfo SHA-1 digest) before TUN installation.
-        se.checkServerCert = false
         applyTuningOptions(se, config, fullDuplex)
 
         Log.d(
             TAG,
             "Prepared SoftEther 5.2 CFG host=${se.host}:${se.port} hub=${se.hub} " +
                 "maxConn=${se.maxConnection} interval=${se.additionalConnectionInterval}s " +
-                "half=${se.halfConnection} compress=${se.compress} " +
+                "half=${se.halfConnection} compress=${se.compress} checkCert=${se.checkServerCert} " +
                 "noNatT=${se.disableNatTraversal} noRouteTrack=${se.noRoutingTracking} " +
                 "randMac=${se.randomMacPerConnect} udpPolicy=${config.udpAccelerationPolicy} " +
                 "udpAccel=${!se.noUdpAcceleration} mtu=${config.mtu} core=${SeNative.coreVersion}",
@@ -140,6 +137,7 @@ internal object OfficialSoftEtherEngine {
     ) {
         val tryUdpAccel = shouldEnableUdpAcceleration(config)
         se.encrypt = true
+        se.checkServerCert = config.checkServerCert
         se.compress = config.useCompression
         se.halfConnection = !fullDuplex
         se.maxConnection = config.maxConnections.coerceIn(1, 32)

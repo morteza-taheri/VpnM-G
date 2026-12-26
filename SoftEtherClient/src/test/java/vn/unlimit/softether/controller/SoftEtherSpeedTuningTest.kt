@@ -27,6 +27,7 @@ class SoftEtherSpeedTuningTest {
         assertTrue(cfg.noRoutingTracking)
         assertFalse(cfg.randomMacPerConnect)
         assertEquals(1, cfg.additionalConnectionIntervalSec)
+        assertTrue(cfg.checkServerCert)
     }
 
     @Test
@@ -163,5 +164,34 @@ class SoftEtherSpeedTuningTest {
         )
         assertEquals(true, selfDescribing.udpAccelActive)
         assertEquals(12, selfDescribing.activeConnections)
+    }
+
+    @Test
+    fun tlsCertificateVerificationDefaultsToTrueAndPropagates() {
+        val defaultSe = org.softether.android.SeConfig()
+        assertTrue(defaultSe.checkServerCert)
+
+        val parsedWithoutFlag = org.softether.android.SeConfig.fromTriples(
+            arrayOf(
+                "AccountDatabase/Account0/ClientOption/Hostname",
+                "string",
+                "vpn.example.opengw.net",
+            ),
+        )
+        assertTrue(parsedWithoutFlag.checkServerCert)
+
+        val se = org.softether.android.SeConfig()
+        val verifyOffCfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            checkServerCert = false,
+        )
+        OfficialSoftEtherEngine.applyTuningOptions(se, verifyOffCfg, fullDuplex = true)
+        assertFalse(se.checkServerCert)
+
+        OfficialSoftEtherEngine.applyTuningOptions(se, verifyOffCfg.copy(checkServerCert = true), fullDuplex = true)
+        assertTrue(se.checkServerCert)
     }
 }

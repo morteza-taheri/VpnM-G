@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -168,6 +169,7 @@ fun SoftEtherSettingsSection(
     var randomMacPerConnect by remember { mutableStateOf(dataUtil.getSoftEtherRandomMacPerConnect()) }
     var keepAliveSec by remember { mutableStateOf(dataUtil.getSoftEtherKeepAliveIntervalSec()) }
     var connectTimeoutSec by remember { mutableStateOf(dataUtil.getSoftEtherConnectTimeoutSec()) }
+    var checkServerCert by remember { mutableStateOf(dataUtil.getSoftEtherCheckServerCert()) }
 
     var showConnectionsPicker by remember { mutableStateOf(false) }
     var showConnIntervalPicker by remember { mutableStateOf(false) }
@@ -232,6 +234,7 @@ fun SoftEtherSettingsSection(
         randomMacPerConnect = dataUtil.getSoftEtherRandomMacPerConnect()
         keepAliveSec = dataUtil.getSoftEtherKeepAliveIntervalSec()
         connectTimeoutSec = dataUtil.getSoftEtherConnectTimeoutSec()
+        checkServerCert = dataUtil.getSoftEtherCheckServerCert()
         onFeedback(context.getString(R.string.setting_softether_reset_done))
     }
 
@@ -454,6 +457,19 @@ fun SoftEtherSettingsSection(
                     randomMacPerConnect = it
                     dataUtil.setSoftEtherRandomMacPerConnect(it)
                 },
+            )
+            SettingDivider()
+
+            SettingSwitchRow(
+                title = stringResource(R.string.setting_softether_check_cert_label),
+                subtitle = stringResource(R.string.setting_softether_check_cert_desc),
+                icon = Icons.Outlined.VerifiedUser,
+                checked = checkServerCert,
+                onChecked = {
+                    checkServerCert = it
+                    dataUtil.setSoftEtherCheckServerCert(it)
+                },
+                modifier = Modifier.testTag("softether_check_server_cert_switch"),
             )
 
             // Group 3: Timing & Stability

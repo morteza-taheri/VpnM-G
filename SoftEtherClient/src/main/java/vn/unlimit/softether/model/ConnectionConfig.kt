@@ -94,7 +94,9 @@ data class ConnectionConfig(
     // Generate a fresh locally-administered virtual MAC per connect instead of a deterministic per-server MAC.
     val randomMacPerConnect: Boolean = false,
     // Delay (seconds) between establishing additional parallel TCP connections (1..30, default 1).
-    val additionalConnectionIntervalSec: Int = 1
+    val additionalConnectionIntervalSec: Int = 1,
+    // Verify server TLS certificate against Android CA store (always defaults to true).
+    val checkServerCert: Boolean = true
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -148,7 +150,8 @@ data class ConnectionConfig(
         disableNatTraversal = parcel.readByte() != 0.toByte(),
         noRoutingTracking = parcel.readByte() != 0.toByte(),
         randomMacPerConnect = parcel.readByte() != 0.toByte(),
-        additionalConnectionIntervalSec = parcel.readInt()
+        additionalConnectionIntervalSec = parcel.readInt(),
+        checkServerCert = parcel.readByte() != 0.toByte()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -197,6 +200,7 @@ data class ConnectionConfig(
         parcel.writeByte(if (noRoutingTracking) 1 else 0)
         parcel.writeByte(if (randomMacPerConnect) 1 else 0)
         parcel.writeInt(additionalConnectionIntervalSec)
+        parcel.writeByte(if (checkServerCert) 1 else 0)
     }
 
     override fun describeContents(): Int = 0

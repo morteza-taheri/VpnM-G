@@ -594,6 +594,13 @@ class DataUtil(context: Context?) {
         setIntSetting(SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC, valid)
     }
 
+    fun getSoftEtherCheckServerCert(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, true)
+
+    fun setSoftEtherCheckServerCert(enabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, enabled)
+    }
+
     fun resetSoftEtherDefaults() {
         setSoftEtherMaxConnections(DEFAULT_SOFTETHER_MAX_CONNECTIONS)
         setSoftEtherUdpAccelerationPolicy(vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO)
@@ -606,6 +613,7 @@ class DataUtil(context: Context?) {
         setSoftEtherAdditionalConnectionIntervalSec(DEFAULT_SOFTETHER_CONN_INTERVAL_SEC)
         setSoftEtherKeepAliveIntervalSec(DEFAULT_SOFTETHER_KEEP_ALIVE_SEC)
         setSoftEtherConnectTimeoutSec(DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC)
+        setSoftEtherCheckServerCert(true)
     }
 
     /**
@@ -1021,6 +1029,7 @@ class DataUtil(context: Context?) {
         const val SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC: String = "SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC"
         const val SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC: String = "SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC"
         const val SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC: String = "SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC"
+        const val SETTING_SOFTETHER_CHECK_SERVER_CERT: String = "SETTING_SOFTETHER_CHECK_SERVER_CERT"
 
         /**
          * Default for "Enable speed/statistics in notify".

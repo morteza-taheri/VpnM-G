@@ -945,6 +945,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             noRoutingTracking = dataUtil.getSoftEtherNoRoutingTracking(),
             randomMacPerConnect = dataUtil.getSoftEtherRandomMacPerConnect(),
             additionalConnectionIntervalSec = dataUtil.getSoftEtherAdditionalConnectionIntervalSec(),
+            checkServerCert = dataUtil.getSoftEtherCheckServerCert(),
         )
         val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0
         SoftEtherVpnService.notificationTargetActivity =
@@ -1022,10 +1023,17 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 OscPrefKey.HOME_COUNTRY.toString(),
                 mVpnGateConnection!!.countryShort?.uppercase() ?: "",
             )
+            putString(OscPrefKey.HOME_SERVER_NAME.toString(), mVpnGateConnection!!.getName(false))
             putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
             putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
             putString(OscPrefKey.SSL_PORT.toString(), mVpnGateConnection!!.sstpConnectPort.toString())
             putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
+            if (prefs.getString(OscPrefKey.HOME_ULA_V6.toString(), "").isNullOrEmpty()) {
+                putString(
+                    OscPrefKey.HOME_ULA_V6.toString(),
+                    vn.unlimit.vpngate.utils.Ipv6Ula.getOrDerive(appContext),
+                )
+            }
         }
         update {
             it.copy(
