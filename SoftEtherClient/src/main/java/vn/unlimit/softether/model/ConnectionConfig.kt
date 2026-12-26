@@ -95,8 +95,8 @@ data class ConnectionConfig(
     val randomMacPerConnect: Boolean = false,
     // Delay (seconds) between establishing additional parallel TCP connections (1..30, default 1).
     val additionalConnectionIntervalSec: Int = 1,
-    // Verify server TLS certificate against Android CA store (always defaults to true).
-    val checkServerCert: Boolean = true
+    // Verify server TLS certificate against Android CA store (default false for self-signed VPN Gate servers).
+    val checkServerCert: Boolean = false
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(

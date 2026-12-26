@@ -958,6 +958,7 @@ class AndroidConnectionAdapter(
             profile.mOverrideDNS = true
             profile.mDNS1 = resolvePrimaryDns()
             profile.mDNS2 = resolveSecondaryDns()
+            vn.unlimit.vpngate.utils.OpenVpnSettings.applyToProfile(dataUtil, profile, useUdp)
             ProfileManager.setTemporaryProfile(context, profile)
             NotificationPolicy.enforceSingleActiveTunnelNotification(context, "OpenVPN")
             VPNLaunchHelper.startOpenVpn(profile, context, null, true)

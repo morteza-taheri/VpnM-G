@@ -1247,6 +1247,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             vpnProfile.mDNS2 = resolveSecondaryDns()
             SplitRoutingSettings.applyOpenVpn(dataUtil, applicationContext)
             excludeAppsManager.configureSplitTunneling(vpnProfile)
+            vn.unlimit.vpngate.utils.OpenVpnSettings.applyToProfile(dataUtil, vpnProfile, useUDP)
             ProfileManager.setTemporaryProfile(applicationContext, vpnProfile)
         } catch (e: IOException) {
             Log.e(TAG, "loadVpnProfile error", e)

@@ -574,6 +574,13 @@ fun SettingsScreen(
                         },
                     )
                     SettingDivider()
+                    OpenVpnSettingsSection(
+                        dataUtil = dataUtil,
+                        onFeedback = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                    )
+                    SettingDivider()
                     SettingActionRow(
                         title = stringResource(R.string.setting_excluded_apps_label),
                         subtitle = stringResource(R.string.exclude_apps_text, excludedAppsCount),

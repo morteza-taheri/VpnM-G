@@ -1129,13 +1129,16 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             if (vpnProfile!!.mServerIdentityWarning) {
                 Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
             }
-            vpnProfile!!.mName = connection.getName(useUdp)
-            vpnProfile?.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
-            excludeAppsManager.configureSplitTunneling(vpnProfile)
-            vpnProfile!!.mOverrideDNS = true
-            vpnProfile!!.mDNS1 = resolvePrimaryDns()
-            vpnProfile!!.mDNS2 = resolveSecondaryDns()
-            ProfileManager.setTemporaryProfile(appContext, vpnProfile)
+            val loadedProfile = vpnProfile!!
+            loadedProfile.mName = connection.getName(useUdp)
+            loadedProfile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
+            vn.unlimit.vpngate.utils.SplitRoutingSettings.applyOpenVpn(dataUtil, appContext)
+            excludeAppsManager.configureSplitTunneling(loadedProfile)
+            loadedProfile.mOverrideDNS = true
+            loadedProfile.mDNS1 = resolvePrimaryDns()
+            loadedProfile.mDNS2 = resolveSecondaryDns()
+            vn.unlimit.vpngate.utils.OpenVpnSettings.applyToProfile(dataUtil, loadedProfile, useUdp)
+            ProfileManager.setTemporaryProfile(appContext, loadedProfile)
         } catch (e: IOException) {
             e.printStackTrace()
             return false

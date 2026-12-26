@@ -595,7 +595,7 @@ class DataUtil(context: Context?) {
     }
 
     fun getSoftEtherCheckServerCert(): Boolean =
-        getBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, true)
+        getBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, DEFAULT_SOFTETHER_CHECK_SERVER_CERT)
 
     fun setSoftEtherCheckServerCert(enabled: Boolean) {
         setBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, enabled)
@@ -613,7 +613,7 @@ class DataUtil(context: Context?) {
         setSoftEtherAdditionalConnectionIntervalSec(DEFAULT_SOFTETHER_CONN_INTERVAL_SEC)
         setSoftEtherKeepAliveIntervalSec(DEFAULT_SOFTETHER_KEEP_ALIVE_SEC)
         setSoftEtherConnectTimeoutSec(DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC)
-        setSoftEtherCheckServerCert(true)
+        setSoftEtherCheckServerCert(DEFAULT_SOFTETHER_CHECK_SERVER_CERT)
     }
 
     /**
@@ -1056,6 +1056,7 @@ class DataUtil(context: Context?) {
         val SOFTETHER_KEEP_ALIVE_OPTIONS: List<Int> = listOf(10, 20, 30, 45, 60, 90, 120)
         const val DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC: Int = 30
         val SOFTETHER_CONNECT_TIMEOUT_OPTIONS: List<Int> = listOf(15, 20, 30, 45, 60)
+        const val DEFAULT_SOFTETHER_CHECK_SERVER_CERT: Boolean = false
         /**
          * 32 — the SoftEther protocol's documented maximum, and the
          * value the native layer accepts (MAX_SE_CONNECTIONS).
