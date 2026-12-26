@@ -196,4 +196,49 @@ class EmergencyTunnelFirstRoutingTest {
         assertEquals(1, records.size)
         assertEquals(listOf(inputUrl), openFetcher.requestedUrls)
     }
+
+    @Test
+    fun `GitHub blob URL with fragment strips fragment during normalization`() {
+        val withFragment = "https://github.com/morteza-taheri/VpnM/blob/main/Servers.csv#L1"
+        assertEquals(
+            "https://raw.githubusercontent.com/morteza-taheri/VpnM/main/Servers.csv",
+            SourceUrl.normalizeEmergencyUrl(withFragment),
+        )
+    }
+
+    @Test
+    fun `GitHub blob URL with empty path is not rewritten to broken raw URL`() {
+        val emptyPath = "https://github.com/morteza-taheri/VpnM/blob/"
+        assertEquals(emptyPath, SourceUrl.normalizeEmergencyUrl(emptyPath))
+    }
+
+    @Test
+    fun `RedirectPolicy for emergency does not widen custom port GitHub URL`() {
+        val identity = SourceUrl.parse(
+            "https://github.com:8443/morteza-taheri/VpnM/raw/main/Servers.csv",
+            SourceKind.EMERGENCY_CSV,
+        )!!
+        val policy = identity.redirectPolicy()
+        assertEquals(setOf("github.com:8443"), policy.allowedAuthorities)
+    }
+
+    @Test
+    fun `EmergencyCsvParser rejects NaN and Infinity numeric fields`() {
+        val badNumericCsv = """
+            HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64,schema_version,SE_TCP_Port,SE_UDP_Supported,SE_UDP_Port,OpenVPN_TCP_Port,OpenVPN_UDP_Port,L2TP_Supported,SSTP_Supported,SSTP_Hostname,SSTP_Port,Has_IPv6,FirstSeenAt,LastSeenAt,SourceTag
+            vg1.opengw.net,203.0.113.10,1000,NaN,Infinity,Japan,JP,10,100000,500,100000000,2weeks,Operator1,Welcome,,1.0,443,true,1194,443,1194,true,true,vg1.opengw.net,443,false,1700000000,1700001000,emergency
+        """.trimIndent()
+        val parsed = vn.unlimit.vpngate.parser.EmergencyCsvParser.parse(badNumericCsv, SourceIdentity.EMERGENCY_TAG)
+        val issueCount = when (parsed) {
+            is vn.unlimit.vpngate.parser.EmergencyCsvParser.Result.Valid ->
+                parsed.issues[vn.unlimit.vpngate.parser.EmergencyCsvParser.Issue.NON_NUMERIC_VALUE] ?: 0
+            is vn.unlimit.vpngate.parser.EmergencyCsvParser.Result.Partial ->
+                parsed.issues[vn.unlimit.vpngate.parser.EmergencyCsvParser.Issue.NON_NUMERIC_VALUE] ?: 0
+            is vn.unlimit.vpngate.parser.EmergencyCsvParser.Result.Malformed -> -1
+        }
+        assertTrue("Expected NON_NUMERIC_VALUE issue for NaN Ping, got $parsed", issueCount >= 1)
+        val record = vn.unlimit.vpngate.parser.EmergencyCsvParser.recordsOrEmpty(parsed).single()
+        val perf = vn.unlimit.vpngate.data.model.VpnRecords.performance(record)
+        assertTrue("speedMbps must remain finite", (perf["speedMbps"] as Double).isFinite())
+    }
 }

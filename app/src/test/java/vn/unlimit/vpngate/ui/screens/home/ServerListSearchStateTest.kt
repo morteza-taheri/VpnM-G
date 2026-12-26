@@ -293,12 +293,17 @@ class ServerListSearchStateTest {
         assertEquals("Ja", state.keyword)
 
         state.onQueryChanged("")
-        assertTrue(!state.isSearching)
+        assertTrue(state.isSearching)
+        assertEquals("", state.keyword)
 
         state.onQueryChanged("Japan")
         state.openSearch()
         assertTrue(state.isSearching)
         assertEquals("Japan", state.keyword)
+
+        state.closeSearch()
+        assertTrue(!state.isSearching)
+        assertEquals("", state.keyword)
     }
 
     // ----- Existing sort / advanced filter behaviour ---------------------

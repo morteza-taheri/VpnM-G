@@ -1303,9 +1303,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             }
         }
 
+        java.util.List<String> missingPackages = null;
         for (String pkg : mProfile.mAllowedAppsVpn) {
             try {
                 if (mProfile.mAllowedAppsVpnAreDisallowed) {
+                    // v1.0.88: never exclude our own package, even if an older install
+                    // left it in the disallowed list. Excluding self makes the app's own
+                    // server-list updates bypass the OpenVPN tunnel on censored networks.
+                    if (pkg.equals(getPackageName())) {
+                        continue;
+                    }
                     builder.addDisallowedApplication(pkg);
                 } else {
                     if (!(profileUsesOrBot && pkg.equals(ORBOT_PACKAGE_NAME))) {
@@ -1314,9 +1321,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                     }
                 }
             } catch (PackageManager.NameNotFoundException e) {
-                mProfile.mAllowedAppsVpn.remove(pkg);
+                if (missingPackages == null) {
+                    missingPackages = new java.util.ArrayList<>();
+                }
+                missingPackages.add(pkg);
                 VpnStatus.logInfo(R.string.app_no_longer_exists, pkg);
             }
+        }
+        if (missingPackages != null) {
+            mProfile.mAllowedAppsVpn.removeAll(missingPackages);
         }
 
         if (!mProfile.mAllowedAppsVpnAreDisallowed && !atLeastOneAllowedApp) {
