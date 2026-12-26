@@ -52,6 +52,10 @@ public class NativeUtils {
     static {
         if (!isRoboUnitTest()) {
             System.loadLibrary("ovpnutil");
+            try {
+                System.loadLibrary("osslspeedtest");
+            } catch (UnsatisfiedLinkError ignored) {
+            }
         }
     }
 

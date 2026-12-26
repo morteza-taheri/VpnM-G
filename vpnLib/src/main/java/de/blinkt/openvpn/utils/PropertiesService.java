@@ -4,16 +4,14 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.preference.PreferenceManager;
 
-
 public class PropertiesService {
-
     private static final String DOWNLOADED_DATA_KEY = "downloaded_data";
     private static final String UPLOADED_DATA_KEY = "uploaded_data";
     private static SharedPreferences prefs;
 
     private synchronized static SharedPreferences getPrefs(Context context) {
         if (prefs == null) {
-            prefs = PreferenceManager.getDefaultSharedPreferences(context);
+            prefs = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext());
         }
         return prefs;
     }

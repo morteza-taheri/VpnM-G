@@ -28,19 +28,10 @@ public class NetworkUtils {
         Vector<String> nets = new Vector<>();
         Network[] networks = conn.getAllNetworks();
         for (Network network : networks) {
-            NetworkCapabilities nc;
-            LinkProperties li;
-            try {
-                // getNetworkCapabilities can throw a SecurityException (e.g.
-                // "Package android does not belong to <uid>") on some devices/
-                // users when the binder identity check for the network fails.
-                // Local-network route discovery is best-effort, so a failure
-                // here must not abort openTun and crash the VPN service thread.
-                nc = conn.getNetworkCapabilities(network);
-                li = conn.getLinkProperties(network);
-            } catch (SecurityException e) {
-                continue;
-            }
+            NetworkInfo ni = conn.getNetworkInfo(network);
+            LinkProperties li = conn.getLinkProperties(network);
+
+            NetworkCapabilities nc = conn.getNetworkCapabilities(network);
 
             // Ignore network if it has no capabilities
             if (nc == null)
@@ -74,18 +65,18 @@ public class NetworkUtils {
     }
 
     @SuppressLint("HardwareIds")
-    public static String getFakeMacAddrFromSAAID(Context c) {
+    public static String getFakeMacAddrFromSSAID(Context c) {
         char[] HEX_ARRAY = "0123456789ABCDEF".toCharArray();
 
-        String saaid = Settings.Secure.getString(c.getContentResolver(),
+        String ssaid = Settings.Secure.getString(c.getContentResolver(),
                 Settings.Secure.ANDROID_ID);
 
-        if (saaid == null)
+        if (ssaid == null)
             return null;
 
         StringBuilder ret = new StringBuilder();
-        if (saaid.length() >= 6) {
-            byte[] sb = saaid.getBytes();
+        if (ssaid.length() >= 6) {
+            byte[] sb = ssaid.getBytes();
             for (int b = 0; b <= 6; b++) {
                 if (b != 0)
                     ret.append(":");
