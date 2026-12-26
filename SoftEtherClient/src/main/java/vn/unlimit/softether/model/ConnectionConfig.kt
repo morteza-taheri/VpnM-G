@@ -84,7 +84,17 @@ data class ConnectionConfig(
     // Numeric IPv4/IPv6 CIDRs that should bypass the VPN when enabled.
     val bypassRoutes: List<Route> = emptyList(),
     // UDP Acceleration policy; defaults to AUTO (try UDP Acceleration even on TCP-only servers).
-    val udpAccelerationPolicy: UdpAccelerationPolicy = UdpAccelerationPolicy.AUTO
+    val udpAccelerationPolicy: UdpAccelerationPolicy = UdpAccelerationPolicy.AUTO,
+    // SoftEther payload compression (ClientOption/UseCompress). Default false saves CPU on encrypted/fast links.
+    val useCompression: Boolean = false,
+    // SoftEther NAT Traversal (ClientOption/DisableNatTraversal). Default false keeps NAT-T enabled for CGNAT/mobile.
+    val disableNatTraversal: Boolean = false,
+    // SoftEther routing-table tracking (ClientOption/NoRoutingTracking). Default true is recommended on Android VpnService.
+    val noRoutingTracking: Boolean = true,
+    // Generate a fresh locally-administered virtual MAC per connect instead of a deterministic per-server MAC.
+    val randomMacPerConnect: Boolean = false,
+    // Delay (seconds) between establishing additional parallel TCP connections (1..30, default 1).
+    val additionalConnectionIntervalSec: Int = 1
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -133,7 +143,12 @@ data class ConnectionConfig(
         bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList(),
         udpAccelerationPolicy = runCatching {
             UdpAccelerationPolicy.valueOf(parcel.readString() ?: UdpAccelerationPolicy.AUTO.name)
-        }.getOrDefault(UdpAccelerationPolicy.AUTO)
+        }.getOrDefault(UdpAccelerationPolicy.AUTO),
+        useCompression = parcel.readByte() != 0.toByte(),
+        disableNatTraversal = parcel.readByte() != 0.toByte(),
+        noRoutingTracking = parcel.readByte() != 0.toByte(),
+        randomMacPerConnect = parcel.readByte() != 0.toByte(),
+        additionalConnectionIntervalSec = parcel.readInt()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -177,6 +192,11 @@ data class ConnectionConfig(
         parcel.writeByte(if (splitRoutingEnabled) 1 else 0)
         parcel.writeTypedList(bypassRoutes)
         parcel.writeString(udpAccelerationPolicy.name)
+        parcel.writeByte(if (useCompression) 1 else 0)
+        parcel.writeByte(if (disableNatTraversal) 1 else 0)
+        parcel.writeByte(if (noRoutingTracking) 1 else 0)
+        parcel.writeByte(if (randomMacPerConnect) 1 else 0)
+        parcel.writeInt(additionalConnectionIntervalSec)
     }
 
     override fun describeContents(): Int = 0

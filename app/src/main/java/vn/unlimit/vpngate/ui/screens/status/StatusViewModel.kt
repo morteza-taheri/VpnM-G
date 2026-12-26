@@ -928,6 +928,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             useUdp = !useTcp,
             udpPort = mVpnGateConnection!!.seUdpPort,
             udpOnly = isUdpOnly,
+            connectTimeoutMs = dataUtil.getSoftEtherConnectTimeoutSec() * 1000,
+            keepAliveIntervalMs = dataUtil.getSoftEtherKeepAliveIntervalSec() * 1000,
             clientProductName = "VPN Gate Connector Pro",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
@@ -938,6 +940,11 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             splitRoutingEnabled = vn.unlimit.vpngate.utils.SplitRoutingSettings.enabled(dataUtil),
             bypassRoutes = vn.unlimit.vpngate.utils.SplitRoutingSettings.softEtherBypassRoutes(dataUtil, appContext),
             udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
+            useCompression = dataUtil.getSoftEtherUseCompression(),
+            disableNatTraversal = dataUtil.getSoftEtherDisableNatTraversal(),
+            noRoutingTracking = dataUtil.getSoftEtherNoRoutingTracking(),
+            randomMacPerConnect = dataUtil.getSoftEtherRandomMacPerConnect(),
+            additionalConnectionIntervalSec = dataUtil.getSoftEtherAdditionalConnectionIntervalSec(),
         )
         val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0
         SoftEtherVpnService.notificationTargetActivity =

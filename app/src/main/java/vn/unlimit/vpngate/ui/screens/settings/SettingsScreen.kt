@@ -307,11 +307,7 @@ fun SettingsScreen(
     // v1.0.52 TASK A.1: the "try tunnel first for server-list update" switch was
     // REMOVED. Collector routing is fully automatic; the collector measures
     // which transport works instead of asking the user to declare it.
-    var softetherMaxConnections by remember { mutableStateOf(dataUtil.getSoftEtherMaxConnections()) }
-    var softetherUdpPolicy by remember { mutableStateOf(dataUtil.getSoftEtherUdpAccelerationPolicy()) }
-    var softetherDuplexPolicy by remember { mutableStateOf(dataUtil.getSoftEtherDuplexPolicy()) }
-    var softetherMtu by remember { mutableStateOf(dataUtil.getSoftEtherMtu()) }
-    var softetherSpeedExpanded by remember { mutableStateOf(false) }
+    // SoftEther tuning state & dialogs live in SoftEtherSettingsSection.kt.
     // Scheduled server list refresh interval, in hours (1..24, default 12).
     var serverUpdateInterval by remember {
         mutableStateOf(dataUtil.getServerListUpdateIntervalHours())
@@ -328,10 +324,6 @@ fun SettingsScreen(
     var showWifiProtocolPriorityDialog by remember { mutableStateOf(false) }
     var showCellularProtocolPriorityDialog by remember { mutableStateOf(false) }
     var showAutoTimeoutPicker by remember { mutableStateOf(false) }
-    var showSoftetherConnectionsPicker by remember { mutableStateOf(false) }
-    var showSoftetherUdpPicker by remember { mutableStateOf(false) }
-    var showSoftetherDuplexPicker by remember { mutableStateOf(false) }
-    var showSoftetherMtuPicker by remember { mutableStateOf(false) }
     // BLOCK v1.0.86: operator-configurable server-list ceiling.
     var serverListCap by remember { mutableStateOf(dataUtil!!.getServerListCap()) }
     var showServerListCapPicker by remember { mutableStateOf(false) }
@@ -569,125 +561,12 @@ fun SettingsScreen(
                         },
                     )
                     SettingDivider()
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_softether_max_connections_label),
-                        value = stringResource(
-                            R.string.setting_softether_max_connections_value,
-                            softetherMaxConnections,
-                        ),
-                        icon = Icons.Outlined.Hub,
-                        onClick = { showSoftetherConnectionsPicker = true },
+                    SoftEtherSettingsSection(
+                        dataUtil = dataUtil,
+                        onFeedback = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
                     )
-                    SettingDivider()
-                    SettingActionRow(
-                        title = stringResource(R.string.setting_softether_speed_title),
-                        subtitle = stringResource(R.string.setting_softether_speed_subtitle),
-                        icon = Icons.Outlined.Speed,
-                        onClick = { softetherSpeedExpanded = !softetherSpeedExpanded },
-                    )
-                    AnimatedVisibility(
-                        visible = softetherSpeedExpanded,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.setting_softether_max_connections_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
-                            SettingValueRow(
-                                title = stringResource(R.string.setting_softether_udp_accel_label),
-                                value = when (softetherUdpPolicy) {
-                                    vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO ->
-                                        stringResource(R.string.setting_softether_udp_accel_auto)
-                                    vn.unlimit.softether.model.UdpAccelerationPolicy.ONLY_ADVERTISED_UDP ->
-                                        stringResource(R.string.setting_softether_udp_accel_hint_only)
-                                    vn.unlimit.softether.model.UdpAccelerationPolicy.OFF ->
-                                        stringResource(R.string.setting_softether_udp_accel_off)
-                                },
-                                icon = Icons.Outlined.Wifi,
-                                onClick = { showSoftetherUdpPicker = true },
-                            )
-                            Text(
-                                text = when (softetherUdpPolicy) {
-                                    vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO ->
-                                        stringResource(R.string.setting_softether_udp_accel_auto_desc)
-                                    vn.unlimit.softether.model.UdpAccelerationPolicy.ONLY_ADVERTISED_UDP ->
-                                        stringResource(R.string.setting_softether_udp_accel_hint_only_desc)
-                                    vn.unlimit.softether.model.UdpAccelerationPolicy.OFF ->
-                                        stringResource(R.string.setting_softether_udp_accel_off_desc)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                            )
-                            SettingDivider()
-                            SettingValueRow(
-                                title = stringResource(R.string.setting_softether_duplex_label),
-                                value = when (softetherDuplexPolicy) {
-                                    vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL ->
-                                        stringResource(R.string.setting_softether_duplex_auto_full)
-                                    vn.unlimit.softether.model.DuplexPolicy.FULL ->
-                                        stringResource(R.string.setting_softether_duplex_full)
-                                    vn.unlimit.softether.model.DuplexPolicy.HALF ->
-                                        stringResource(R.string.setting_softether_duplex_half)
-                                },
-                                icon = Icons.Outlined.Hub,
-                                onClick = { showSoftetherDuplexPicker = true },
-                            )
-                            Text(
-                                text = stringResource(R.string.setting_softether_duplex_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                            )
-                            SettingDivider()
-                            SettingValueRow(
-                                title = stringResource(R.string.setting_softether_mtu_label),
-                                value = if (softetherMtu == DataUtil.DEFAULT_SOFTETHER_MTU) {
-                                    stringResource(R.string.setting_softether_mtu_recommended, softetherMtu)
-                                } else {
-                                    stringResource(R.string.setting_softether_mtu_value, softetherMtu)
-                                },
-                                icon = Icons.Outlined.Speed,
-                                onClick = { showSoftetherMtuPicker = true },
-                            )
-                            Text(
-                                text = stringResource(R.string.setting_softether_mtu_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp),
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.setting_softether_guide_title),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.setting_softether_guide_body),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
                     SettingDivider()
                     SettingActionRow(
                         title = stringResource(R.string.setting_excluded_apps_label),
@@ -1881,88 +1760,6 @@ fun SettingsScreen(
                     Text(stringResource(android.R.string.cancel))
                 }
             },
-        )
-    }
-
-    if (showSoftetherConnectionsPicker) {
-        val values = listOf(1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32)
-        SingleChoiceDialog(
-            title = stringResource(R.string.setting_softether_max_connections_label),
-            options = values.map { context.getString(R.string.setting_softether_max_connections_value, it) },
-            selectedIndex = values.indexOf(softetherMaxConnections).let { if (it < 0) values.indexOf(16) else it },
-            onSelect = { index ->
-                softetherMaxConnections = values[index]
-                dataUtil.setSoftEtherMaxConnections(values[index])
-            },
-            onDismiss = { showSoftetherConnectionsPicker = false },
-        )
-    }
-
-    if (showSoftetherUdpPicker) {
-        val policies = vn.unlimit.softether.model.UdpAccelerationPolicy.entries
-        SingleChoiceDialog(
-            title = stringResource(R.string.setting_softether_udp_accel_label),
-            options = policies.map {
-                when (it) {
-                    vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO ->
-                        context.getString(R.string.setting_softether_udp_accel_auto)
-                    vn.unlimit.softether.model.UdpAccelerationPolicy.ONLY_ADVERTISED_UDP ->
-                        context.getString(R.string.setting_softether_udp_accel_hint_only)
-                    vn.unlimit.softether.model.UdpAccelerationPolicy.OFF ->
-                        context.getString(R.string.setting_softether_udp_accel_off)
-                }
-            },
-            selectedIndex = policies.indexOf(softetherUdpPolicy).coerceAtLeast(0),
-            onSelect = { index ->
-                softetherUdpPolicy = policies[index]
-                dataUtil.setSoftEtherUdpAccelerationPolicy(policies[index])
-            },
-            onDismiss = { showSoftetherUdpPicker = false },
-        )
-    }
-
-    if (showSoftetherDuplexPicker) {
-        val policies = vn.unlimit.softether.model.DuplexPolicy.entries
-        SingleChoiceDialog(
-            title = stringResource(R.string.setting_softether_duplex_label),
-            options = policies.map {
-                when (it) {
-                    vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL ->
-                        context.getString(R.string.setting_softether_duplex_auto_full)
-                    vn.unlimit.softether.model.DuplexPolicy.FULL ->
-                        context.getString(R.string.setting_softether_duplex_full)
-                    vn.unlimit.softether.model.DuplexPolicy.HALF ->
-                        context.getString(R.string.setting_softether_duplex_half)
-                }
-            },
-            selectedIndex = policies.indexOf(softetherDuplexPolicy).coerceAtLeast(0),
-            onSelect = { index ->
-                softetherDuplexPolicy = policies[index]
-                dataUtil.setSoftEtherDuplexPolicy(policies[index])
-            },
-            onDismiss = { showSoftetherDuplexPicker = false },
-        )
-    }
-
-    if (showSoftetherMtuPicker) {
-        val mtuOptions = DataUtil.SOFTETHER_MTU_OPTIONS
-        SingleChoiceDialog(
-            title = stringResource(R.string.setting_softether_mtu_label),
-            options = mtuOptions.map { value ->
-                if (value == DataUtil.DEFAULT_SOFTETHER_MTU) {
-                    context.getString(R.string.setting_softether_mtu_recommended, value)
-                } else {
-                    context.getString(R.string.setting_softether_mtu_value, value)
-                }
-            },
-            selectedIndex = mtuOptions.indexOf(softetherMtu).let {
-                if (it < 0) mtuOptions.indexOf(DataUtil.DEFAULT_SOFTETHER_MTU) else it
-            },
-            onSelect = { index ->
-                softetherMtu = mtuOptions[index]
-                dataUtil.setSoftEtherMtu(mtuOptions[index])
-            },
-            onDismiss = { showSoftetherMtuPicker = false },
         )
     }
 

@@ -527,6 +527,87 @@ class DataUtil(context: Context?) {
         setIntSetting(SETTING_SOFTETHER_MTU, valid)
     }
 
+    fun getSoftEtherUseCompression(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_USE_COMPRESSION, false)
+
+    fun setSoftEtherUseCompression(enabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_USE_COMPRESSION, enabled)
+    }
+
+    fun getSoftEtherDisableNatTraversal(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL, false)
+
+    fun setSoftEtherDisableNatTraversal(disabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL, disabled)
+    }
+
+    fun getSoftEtherNoRoutingTracking(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_NO_ROUTING_TRACKING, true)
+
+    fun setSoftEtherNoRoutingTracking(disabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_NO_ROUTING_TRACKING, disabled)
+    }
+
+    fun getSoftEtherRandomMacPerConnect(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT, false)
+
+    fun setSoftEtherRandomMacPerConnect(enabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT, enabled)
+    }
+
+    fun getSoftEtherAdditionalConnectionIntervalSec(): Int {
+        val stored = getIntSetting(
+            SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC,
+            DEFAULT_SOFTETHER_CONN_INTERVAL_SEC,
+        )
+        return if (stored in SOFTETHER_CONN_INTERVAL_OPTIONS) stored else DEFAULT_SOFTETHER_CONN_INTERVAL_SEC
+    }
+
+    fun setSoftEtherAdditionalConnectionIntervalSec(seconds: Int) {
+        val valid = if (seconds in SOFTETHER_CONN_INTERVAL_OPTIONS) seconds else DEFAULT_SOFTETHER_CONN_INTERVAL_SEC
+        setIntSetting(SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC, valid)
+    }
+
+    fun getSoftEtherKeepAliveIntervalSec(): Int {
+        val stored = getIntSetting(
+            SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC,
+            DEFAULT_SOFTETHER_KEEP_ALIVE_SEC,
+        )
+        return if (stored in SOFTETHER_KEEP_ALIVE_OPTIONS) stored else DEFAULT_SOFTETHER_KEEP_ALIVE_SEC
+    }
+
+    fun setSoftEtherKeepAliveIntervalSec(seconds: Int) {
+        val valid = if (seconds in SOFTETHER_KEEP_ALIVE_OPTIONS) seconds else DEFAULT_SOFTETHER_KEEP_ALIVE_SEC
+        setIntSetting(SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC, valid)
+    }
+
+    fun getSoftEtherConnectTimeoutSec(): Int {
+        val stored = getIntSetting(
+            SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC,
+            DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC,
+        )
+        return if (stored in SOFTETHER_CONNECT_TIMEOUT_OPTIONS) stored else DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC
+    }
+
+    fun setSoftEtherConnectTimeoutSec(seconds: Int) {
+        val valid = if (seconds in SOFTETHER_CONNECT_TIMEOUT_OPTIONS) seconds else DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC
+        setIntSetting(SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC, valid)
+    }
+
+    fun resetSoftEtherDefaults() {
+        setSoftEtherMaxConnections(DEFAULT_SOFTETHER_MAX_CONNECTIONS)
+        setSoftEtherUdpAccelerationPolicy(vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO)
+        setSoftEtherDuplexPolicy(vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL)
+        setSoftEtherMtu(DEFAULT_SOFTETHER_MTU)
+        setSoftEtherUseCompression(false)
+        setSoftEtherDisableNatTraversal(false)
+        setSoftEtherNoRoutingTracking(true)
+        setSoftEtherRandomMacPerConnect(false)
+        setSoftEtherAdditionalConnectionIntervalSec(DEFAULT_SOFTETHER_CONN_INTERVAL_SEC)
+        setSoftEtherKeepAliveIntervalSec(DEFAULT_SOFTETHER_KEEP_ALIVE_SEC)
+        setSoftEtherConnectTimeoutSec(DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC)
+    }
+
     /**
      * BLOCK v1.0.86: the user-configurable server-list ceiling. Clamped at the
      * boundary so a corrupt preference can never make the retention cap 0 or
@@ -933,6 +1014,13 @@ class DataUtil(context: Context?) {
         const val SETTING_SOFTETHER_UDP_ACCEL_POLICY: String = "SETTING_SOFTETHER_UDP_ACCEL_POLICY"
         const val SETTING_SOFTETHER_DUPLEX_POLICY: String = "SETTING_SOFTETHER_DUPLEX_POLICY"
         const val SETTING_SOFTETHER_MTU: String = "SETTING_SOFTETHER_MTU"
+        const val SETTING_SOFTETHER_USE_COMPRESSION: String = "SETTING_SOFTETHER_USE_COMPRESSION"
+        const val SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL: String = "SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL"
+        const val SETTING_SOFTETHER_NO_ROUTING_TRACKING: String = "SETTING_SOFTETHER_NO_ROUTING_TRACKING"
+        const val SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT: String = "SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT"
+        const val SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC: String = "SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC"
+        const val SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC: String = "SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC"
+        const val SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC: String = "SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC"
 
         /**
          * Default for "Enable speed/statistics in notify".
@@ -947,17 +1035,18 @@ class DataUtil(context: Context?) {
 
         /**
          * Default target number of concurrent SoftEther TCP connections.
-         *
-         * The app and native connection config both default to 8. The hard
-         * upper bound is the native `MAX_SE_CONNECTIONS` (32).
-         */
-        /**
-         * Default target number of concurrent SoftEther TCP connections.
          * Increased from 8 -> 16 to better saturate high-RTT links; native ceiling is 32.
          */
         const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 16
+        val SOFTETHER_MAX_CONNECTIONS_OPTIONS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32)
         const val DEFAULT_SOFTETHER_MTU: Int = 1400
         val SOFTETHER_MTU_OPTIONS: List<Int> = listOf(1280, 1360, 1400, 1420, 1500)
+        const val DEFAULT_SOFTETHER_CONN_INTERVAL_SEC: Int = 1
+        val SOFTETHER_CONN_INTERVAL_OPTIONS: List<Int> = listOf(1, 2, 3, 5, 10)
+        const val DEFAULT_SOFTETHER_KEEP_ALIVE_SEC: Int = 60
+        val SOFTETHER_KEEP_ALIVE_OPTIONS: List<Int> = listOf(10, 20, 30, 45, 60, 90, 120)
+        const val DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC: Int = 30
+        val SOFTETHER_CONNECT_TIMEOUT_OPTIONS: List<Int> = listOf(15, 20, 30, 45, 60)
         /**
          * 32 — the SoftEther protocol's documented maximum, and the
          * value the native layer accepts (MAX_SE_CONNECTIONS).

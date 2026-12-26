@@ -91,6 +91,26 @@ class SoftEtherMaxConnectionsTest {
             listOf(1280, 1360, 1400, 1420, 1500),
             vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_MTU_OPTIONS,
         )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_MAX_CONNECTIONS_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_MAX_CONNECTIONS,
+            ),
+        )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_CONN_INTERVAL_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_CONN_INTERVAL_SEC,
+            ),
+        )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_KEEP_ALIVE_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_KEEP_ALIVE_SEC,
+            ),
+        )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_CONNECT_TIMEOUT_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC,
+            ),
+        )
     }
 
     /**

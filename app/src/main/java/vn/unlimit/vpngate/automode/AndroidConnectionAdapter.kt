@@ -874,6 +874,7 @@ class AndroidConnectionAdapter(
             udpPort = conn.seUdpPort,
             udpOnly = isUdpOnly,
             connectTimeoutMs = nativeConnectTimeoutMs.toInt(),
+            keepAliveIntervalMs = dataUtil.getSoftEtherKeepAliveIntervalSec() * 1000,
             clientProductName = "VPN Gate Connector Pro",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
@@ -884,6 +885,11 @@ class AndroidConnectionAdapter(
             splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
             bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, context),
             udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
+            useCompression = dataUtil.getSoftEtherUseCompression(),
+            disableNatTraversal = dataUtil.getSoftEtherDisableNatTraversal(),
+            noRoutingTracking = dataUtil.getSoftEtherNoRoutingTracking(),
+            randomMacPerConnect = dataUtil.getSoftEtherRandomMacPerConnect(),
+            additionalConnectionIntervalSec = dataUtil.getSoftEtherAdditionalConnectionIntervalSec(),
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java

@@ -411,7 +411,6 @@
 
     <string name="openvpn_profile_batch_cancelled">Đã hủy cập nhật; các cấu hình tải thành công vẫn được giữ lại.</string>
     <string name="setting_softether_speed_title">Tối ưu tốc độ SoftEther</string>
-    <string name="setting_softether_speed_subtitle">UDP Acceleration, Full-Duplex, MTU &amp; hướng dẫn</string>
     <string name="setting_softether_udp_accel_label">UDP Acceleration</string>
     <string name="setting_softether_udp_accel_auto">Tự động (khuyến nghị)</string>
     <string name="setting_softether_udp_accel_auto_desc">Thử bật UDP Acceleration kể cả với máy chủ chỉ có TCP thông qua kênh điều khiển.</string>
@@ -443,4 +442,32 @@
     <string name="status_softether_mode_full">Full-Duplex</string>
     <string name="status_softether_mode_half">Half-Duplex</string>
     <string name="status_softether_mtu">MTU %1$d</string>
+    <string name="setting_softether_speed_subtitle">Cấu hình nhanh, UDP, Duplex, MTU, NAT-T &amp; tùy chọn nâng cao</string>
+    <string name="setting_softether_presets_label">Cấu hình nhanh theo mạng</string>
+    <string name="setting_softether_preset_wifi">Wi-Fi / Cáp quang</string>
+    <string name="setting_softether_preset_mobile">Dữ liệu di động</string>
+    <string name="setting_softether_preset_restricted">Mạng hạn chế</string>
+    <string name="setting_softether_preset_applied">Đã áp dụng cấu hình %1$s (có hiệu lực ở lần kết nối sau).</string>
+    <string name="setting_softether_group_transport">Truyền tải &amp; Kết nối</string>
+    <string name="setting_softether_group_protocol">Hành vi giao thức</string>
+    <string name="setting_softether_group_timing">Thời gian &amp; Ổn định</string>
+    <string name="setting_softether_seconds_value">%1$d giây</string>
+    <string name="setting_softether_seconds_recommended">%1$d giây (mặc định)</string>
+    <string name="setting_softether_conn_interval_label">Khoảng cách mở kết nối phụ</string>
+    <string name="setting_softether_conn_interval_desc">Độ trễ giữa các kết nối TCP bổ sung. 1 giây tăng tốc nhanh nhất; 2–5 giây tránh bị giới hạn trên mạng khắt khe.</string>
+    <string name="setting_softether_compression_label">Nén gói tin (Compression)</string>
+    <string name="setting_softether_compression_desc">Nên tắt trên mạng nhanh hoặc dữ liệu HTTPS/video. Chỉ thử bật khi mạng rất chậm.</string>
+    <string name="setting_softether_nat_t_label">NAT Traversal (NAT-T)</string>
+    <string name="setting_softether_nat_t_desc">Giúp kết nối qua NAT nhà mạng và bộ định tuyến. Chỉ tắt khi kiểm tra mạng trực tiếp.</string>
+    <string name="setting_softether_routing_tracking_label">Theo dõi bảng định tuyến</string>
+    <string name="setting_softether_routing_tracking_desc">Thường giữ tắt trên Android vì hệ điều hành tự quản lý định tuyến VPN.</string>
+    <string name="setting_softether_random_mac_label">MAC ảo ngẫu nhiên</string>
+    <string name="setting_softether_random_mac_desc">Tạo MAC mới mỗi lần kết nối thay vì giữ cố định theo máy chủ.</string>
+    <string name="setting_softether_keep_alive_label">Chu kỳ Keep-Alive</string>
+    <string name="setting_softether_keep_alive_desc">Giữ kết nối NAT không bị ngắt khi chờ. Giảm xuống 20–30 giây nếu dữ liệu di động hay rớt mạng.</string>
+    <string name="setting_softether_connect_timeout_label">Thời gian chờ kết nối (thủ công)</string>
+    <string name="setting_softether_connect_timeout_desc">Giới hạn chờ cho kết nối thủ công. Chế độ tự động có ngân sách thời gian riêng.</string>
+    <string name="setting_softether_reset_defaults">Đặt lại mặc định SoftEther</string>
+    <string name="setting_softether_reset_done">Đã đặt lại cài đặt SoftEther về mặc định khuyến nghị.</string>
+    <string name="setting_softether_next_connect_note">Thay đổi có hiệu lực ở lần kết nối tiếp theo.</string>
 </resources>

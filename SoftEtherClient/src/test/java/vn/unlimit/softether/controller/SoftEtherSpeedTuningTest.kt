@@ -22,6 +22,62 @@ class SoftEtherSpeedTuningTest {
         assertEquals(1400, cfg.mtu)
         assertEquals(UdpAccelerationPolicy.AUTO, cfg.udpAccelerationPolicy)
         assertNull(cfg.fullDuplex)
+        assertFalse(cfg.useCompression)
+        assertFalse(cfg.disableNatTraversal)
+        assertTrue(cfg.noRoutingTracking)
+        assertFalse(cfg.randomMacPerConnect)
+        assertEquals(1, cfg.additionalConnectionIntervalSec)
+    }
+
+    @Test
+    fun applyTuningOptionsMapsAllFieldsAndKeepsEncryptionOn() {
+        val se = org.softether.android.SeConfig()
+        val cfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            maxConnections = 24,
+            udpAccelerationPolicy = UdpAccelerationPolicy.OFF,
+            useCompression = true,
+            disableNatTraversal = true,
+            noRoutingTracking = false,
+            randomMacPerConnect = false,
+            additionalConnectionIntervalSec = 5,
+        )
+        OfficialSoftEtherEngine.applyTuningOptions(se, cfg, fullDuplex = false)
+        assertTrue("TLS encryption must always stay enabled", se.encrypt)
+        assertEquals(24, se.maxConnection)
+        assertTrue(se.halfConnection)
+        assertTrue(se.noUdpAcceleration)
+        assertTrue(se.compress)
+        assertTrue(se.disableNatTraversal)
+        assertFalse(se.noRoutingTracking)
+        assertFalse(se.randomMacPerConnect)
+        assertEquals(5, se.additionalConnectionInterval)
+        assertEquals(
+            OfficialSoftEtherEngine.deriveStableMac(cfg.serverHost, cfg.serverPort),
+            se.macAddress,
+        )
+    }
+
+    @Test
+    fun applyTuningOptionsGeneratesLocallyAdministeredRandomMacWhenEnabled() {
+        val se = org.softether.android.SeConfig()
+        val cfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            randomMacPerConnect = true,
+            additionalConnectionIntervalSec = 99,
+        )
+        OfficialSoftEtherEngine.applyTuningOptions(se, cfg, fullDuplex = true)
+        assertTrue(se.randomMacPerConnect)
+        assertTrue(se.macAddress.startsWith("5E:"))
+        assertEquals(17, se.macAddress.length)
+        assertEquals(30, se.additionalConnectionInterval)
+        assertFalse(se.halfConnection)
     }
 
     @Test

@@ -6,6 +6,7 @@ import android.os.Process
 import android.util.Log
 import org.softether.android.SeConfig
 import org.softether.android.SeNative
+import org.softether.android.newInnerMac
 import vn.unlimit.softether.SoftEtherRuntimeTelemetry
 import vn.unlimit.softether.model.AuthMethod
 import vn.unlimit.softether.model.ConnectionConfig
@@ -106,38 +107,52 @@ internal object OfficialSoftEtherEngine {
             AuthMethod.AUTO -> if (config.password.isEmpty()) 0 else 1
         }
 
-        val tryUdpAccel = shouldEnableUdpAcceleration(config)
         se.host = config.serverHost.trim()
         se.port = effectivePort
         se.hub = config.virtualHub.ifBlank { "VPN" }
         se.user = config.username
         se.pass = config.password
         se.authTypeOverride = authTypeOverride
-        se.encrypt = true
-        se.compress = false
         se.dhcp = true
         se.useIpv4 = true
         se.useIpv6 = false
         // Self-signed VPN Gate endpoints use TOFU pinning right after handshake
         // (via nativeGetConnInfo SHA-1 digest) before TUN installation.
         se.checkServerCert = false
-        se.halfConnection = !fullDuplex
-        se.maxConnection = config.maxConnections.coerceIn(1, 32)
-        se.disableNatTraversal = false
-        se.noUdpAcceleration = !tryUdpAccel
-        se.noRoutingTracking = true
-        se.additionalConnectionInterval = 1
-        se.macAddress = deriveStableMac(config.serverHost, config.serverPort)
-        se.randomMacPerConnect = false
+        applyTuningOptions(se, config, fullDuplex)
 
         Log.d(
             TAG,
             "Prepared SoftEther 5.2 CFG host=${se.host}:${se.port} hub=${se.hub} " +
-                "maxConn=${se.maxConnection} half=${se.halfConnection} " +
-                "udpPolicy=${config.udpAccelerationPolicy} udpAccel=$tryUdpAccel " +
-                "mtu=${config.mtu} core=${SeNative.coreVersion}",
+                "maxConn=${se.maxConnection} interval=${se.additionalConnectionInterval}s " +
+                "half=${se.halfConnection} compress=${se.compress} " +
+                "noNatT=${se.disableNatTraversal} noRouteTrack=${se.noRoutingTracking} " +
+                "randMac=${se.randomMacPerConnect} udpPolicy=${config.udpAccelerationPolicy} " +
+                "udpAccel=${!se.noUdpAcceleration} mtu=${config.mtu} core=${SeNative.coreVersion}",
         )
         return se.toCfg()
+    }
+
+    internal fun applyTuningOptions(
+        se: SeConfig,
+        config: ConnectionConfig,
+        fullDuplex: Boolean,
+    ) {
+        val tryUdpAccel = shouldEnableUdpAcceleration(config)
+        se.encrypt = true
+        se.compress = config.useCompression
+        se.halfConnection = !fullDuplex
+        se.maxConnection = config.maxConnections.coerceIn(1, 32)
+        se.disableNatTraversal = config.disableNatTraversal
+        se.noUdpAcceleration = !tryUdpAccel
+        se.noRoutingTracking = config.noRoutingTracking
+        se.additionalConnectionInterval = config.additionalConnectionIntervalSec.coerceIn(1, 30)
+        se.randomMacPerConnect = config.randomMacPerConnect
+        se.macAddress = if (config.randomMacPerConnect) {
+            newInnerMac()
+        } else {
+            deriveStableMac(config.serverHost, config.serverPort)
+        }
     }
 
     internal fun shouldEnableUdpAcceleration(config: ConnectionConfig): Boolean =
