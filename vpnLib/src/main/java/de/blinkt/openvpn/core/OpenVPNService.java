@@ -346,23 +346,64 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
     }
 
+    private boolean canPostNotifications() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || checkSelfPermission(permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private Notification createStubNotification() {
-        Notification.Builder nbuilder = new Notification.Builder(this);
+        String channelId = NOTIFICATION_CHANNEL_NEWSTATUS_ID;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nbuilder.setChannelId(createNotificationChannel(NOTIFICATION_CHANNEL_NEWSTATUS_ID,
-                    NOTIFICATION_CHANNEL_NEWSTATUS_ID + " Name"));
+            channelId = createNotificationChannel(channelId);
         }
-        nbuilder.setSmallIcon(R.drawable.ic_notification);
-        nbuilder.setContentTitle(getString(R.string.notification_title_notconnect));
-        nbuilder.setOngoing(true);
-        return nbuilder.build();
+        return new NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setSubText("OpenVPN")
+                .setContentTitle(getString(R.string.notification_title_notconnect))
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setSilent(true)
+                .setLocalOnly(true)
+                .setShowWhen(false)
+                .build();
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private String createNotificationChannel(String channelId, String channelName) {
-        NotificationChannel chan = new NotificationChannel(channelId,
-                channelName, NotificationManager.IMPORTANCE_NONE);
-        chan.setLightColor(Color.BLUE);
+    private String createNotificationChannel(String channelId) {
+        String channelName;
+        String channelDescription;
+        int importance;
+        switch (channelId) {
+            case NOTIFICATION_CHANNEL_BG_ID:
+                channelName = getString(R.string.channel_name_background);
+                channelDescription = getString(R.string.channel_description_background);
+                importance = NotificationManager.IMPORTANCE_LOW;
+                break;
+            case NOTIFICATION_CHANNEL_USERREQ_ID:
+                channelName = getString(R.string.channel_name_userreq);
+                channelDescription = getString(R.string.channel_description_userreq);
+                importance = NotificationManager.IMPORTANCE_HIGH;
+                break;
+            case NOTIFICATION_CHANNEL_ERROR_ID:
+                channelName = getString(R.string.openvpn_channel_name_error);
+                channelDescription = getString(R.string.openvpn_channel_description_error);
+                importance = NotificationManager.IMPORTANCE_HIGH;
+                break;
+            case NOTIFICATION_CHANNEL_NEWSTATUS_ID:
+            default:
+                channelName = getString(R.string.channel_name_status);
+                channelDescription = getString(R.string.channel_description_status);
+                importance = NotificationManager.IMPORTANCE_LOW;
+                break;
+        }
+        NotificationChannel chan = new NotificationChannel(channelId, channelName, importance);
+        chan.setDescription(channelDescription);
+        chan.setShowBadge(channelId.equals(NOTIFICATION_CHANNEL_USERREQ_ID) || channelId.equals(NOTIFICATION_CHANNEL_ERROR_ID));
+        chan.enableLights(false);
+        chan.enableVibration(false);
         chan.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         NotificationManager service = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (service != null) {
@@ -374,32 +415,39 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private void showNotification(final String msg, String tickerText, @NonNull String channel,
                                   long when, ConnectionStatus status, Intent intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            channel = createNotificationChannel(channel, channel + " Name");
+            channel = createNotificationChannel(channel);
         }
         NotificationManager mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
 
-        android.app.Notification.Builder nbuilder = new Notification.Builder(this);
+        NotificationCompat.Builder nbuilder = new NotificationCompat.Builder(this, channel);
 
         int priority;
         if (channel.equals(NOTIFICATION_CHANNEL_BG_ID))
-            priority = PRIORITY_MIN;
+            priority = NotificationCompat.PRIORITY_LOW;
         else if (channel.equals(NOTIFICATION_CHANNEL_USERREQ_ID))
-            priority = PRIORITY_MAX;
+            priority = NotificationCompat.PRIORITY_HIGH;
         else
-            priority = PRIORITY_DEFAULT;
+            priority = NotificationCompat.PRIORITY_LOW;
 
         if (mProfile != null)
             nbuilder.setContentTitle(getString(R.string.notification_title, mProfile.mName));
         else
             nbuilder.setContentTitle(getString(R.string.notification_title_notconnect));
 
+        nbuilder.setSubText("OpenVPN");
         nbuilder.setContentText(msg);
+        nbuilder.setStyle(new NotificationCompat.BigTextStyle().bigText(msg));
         nbuilder.setOnlyAlertOnce(true);
+        nbuilder.setSilent(channel.equals(NOTIFICATION_CHANNEL_BG_ID) || channel.equals(NOTIFICATION_CHANNEL_NEWSTATUS_ID));
         nbuilder.setOngoing(true);
-
+        nbuilder.setAutoCancel(false);
+        nbuilder.setColor(0xFF1565C0);
+        nbuilder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
+        nbuilder.setPriority(priority);
         nbuilder.setSmallIcon(R.drawable.ic_notification);
+
         if (status == LEVEL_WAITING_FOR_USER_INPUT && intent != null) {
-            PendingIntent pIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent pIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             nbuilder.setContentIntent(pIntent);
         } else {
             PendingIntent contentPendingIntent = getContentIntent();
@@ -410,37 +458,44 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             }
         }
 
-        if (when != 0)
+        boolean showTimer = status == LEVEL_CONNECTED && mConnecttime > 0;
+        if (showTimer) {
+            nbuilder.setWhen(mConnecttime);
+            nbuilder.setShowWhen(true);
+            nbuilder.setUsesChronometer(true);
+        } else if (when != 0) {
             nbuilder.setWhen(when);
-
-
-        // Try to set the priority available since API 16 (Jellybean)
-        jbNotificationExtras(priority, nbuilder);
-        addVpnActionsToNotification(nbuilder);
-        lpNotificationExtras(nbuilder, Notification.CATEGORY_SERVICE);
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            //noinspection NewApi
-            nbuilder.setChannelId(channel);
-            if (mProfile != null)
-                //noinspection NewApi
-                nbuilder.setShortcutId(mProfile.getUUIDString());
-
+            nbuilder.setShowWhen(true);
+        } else {
+            nbuilder.setShowWhen(false);
         }
 
-        if (tickerText != null && !tickerText.equals(""))
+        addVpnActionsToNotification(nbuilder);
+        nbuilder.setCategory(NotificationCompat.CATEGORY_SERVICE);
+        nbuilder.setLocalOnly(true);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mProfile != null) {
+            nbuilder.setShortcutId(mProfile.getUUIDString());
+        }
+
+        if (tickerText != null && !tickerText.isEmpty())
             nbuilder.setTicker(tickerText);
 
-        @SuppressWarnings("deprecation")
-        Notification notification = nbuilder.getNotification();
+        Notification notification = nbuilder.build();
 
         int notificationId = channel.hashCode();
 
-        mNotificationManager.notify(notificationId, notification);
+        if (mNotificationManager != null && canPostNotifications()) {
+            try {
+                mNotificationManager.notify(notificationId, notification);
+            } catch (Exception e) {
+                VpnStatus.logException(e);
+            }
+        }
 
         startForeground(notificationId, notification);
 
-        if (lastChannel != null && !channel.equals(lastChannel)) {
+        if (mNotificationManager != null && lastChannel != null && !channel.equals(lastChannel)) {
             // Cancel old notification
             mNotificationManager.cancel(lastChannel.hashCode());
         }
@@ -459,12 +514,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 mlastToast = Toast.makeText(getBaseContext(), toastText, Toast.LENGTH_SHORT);
                 mlastToast.show();
             });
-    }
-
-    private void lpNotificationExtras(Notification.Builder nbuilder, String category) {
-        nbuilder.setCategory(category);
-        nbuilder.setLocalOnly(true);
-
     }
 
     private boolean runningOnAndroidTV() {
@@ -494,32 +543,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
     }
 
-    private void jbNotificationExtras(int priority,
-                                      android.app.Notification.Builder nbuilder) {
-        try {
-            if (nbuilder != null && priority != 0) {
-                Method setpriority = nbuilder.getClass().getMethod("setPriority", int.class);
-                setpriority.invoke(nbuilder, priority);
-
-                if (mDisplaySpeed) {
-                    Method setUsesChronometer = nbuilder.getClass().getMethod("setUsesChronometer", boolean.class);
-                    setUsesChronometer.invoke(nbuilder, true);
-                }
-
-            }
-
-            //ignore exception
-        } catch (NoSuchMethodException | IllegalArgumentException |
-                InvocationTargetException | IllegalAccessException | NullPointerException e) {
-            VpnStatus.logException(e);
-        }
-
-    }
-
-    private void addVpnActionsToNotification(Notification.Builder nbuilder) {
+    private void addVpnActionsToNotification(NotificationCompat.Builder nbuilder) {
         Intent disconnectVPN = new Intent(this, OpenVPNService.class);
         disconnectVPN.setAction(DISCONNECT_VPN);
-        PendingIntent disconnectPendingIntent = PendingIntent.getService(this, 0, disconnectVPN, PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent disconnectPendingIntent = PendingIntent.getService(
+                this, 1, disconnectVPN, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         nbuilder.addAction(R.drawable.ic_menu_close_clear_cancel,
                 getString(GlobalPreferences.getForceConnected() ? R.string.reconnect : R.string.cancel_connection), disconnectPendingIntent);
@@ -531,13 +559,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         Intent pauseVPN = new Intent(this, OpenVPNService.class);
         if (mDeviceStateReceiver == null || !mDeviceStateReceiver.isUserPaused()) {
             pauseVPN.setAction(PAUSE_VPN);
-            PendingIntent pauseVPNPending = PendingIntent.getService(this, 0, pauseVPN, PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent pauseVPNPending = PendingIntent.getService(
+                    this, 2, pauseVPN, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             nbuilder.addAction(R.drawable.ic_menu_pause,
                     getString(R.string.pauseVPN), pauseVPNPending);
 
         } else {
             pauseVPN.setAction(RESUME_VPN);
-            PendingIntent resumeVPNPending = PendingIntent.getService(this, 0, pauseVPN, PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent resumeVPNPending = PendingIntent.getService(
+                    this, 3, pauseVPN, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             nbuilder.addAction(R.drawable.ic_menu_play,
                     getString(R.string.resumevpn), resumeVPNPending);
         }
@@ -731,13 +761,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private boolean checkVPNPermission(VpnProfile startprofile) {
         if (prepare(this) == null)
             return true;
-
-        NotificationManager mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-
-        Notification.Builder nbuilder = new Notification.Builder(this);
-        nbuilder.setAutoCancel(true);
-        int icon = android.R.drawable.ic_dialog_info;
-        nbuilder.setSmallIcon(icon);
 
         Intent launchVPNIntent = new Intent(this, LaunchVPN.class);
         launchVPNIntent.putExtra(LaunchVPN.EXTRA_KEY, startprofile.getUUIDString());
@@ -1515,6 +1538,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             chan.setDescription(getString(R.string.openvpn_channel_description_error));
             chan.enableVibration(true);
             chan.setVibrationPattern(new long[]{0, 250, 250, 250});
+            chan.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
 
             Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             chan.setSound(soundUri, new android.media.AudioAttributes.Builder()
@@ -1529,17 +1553,31 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         if (contentIntent == null) {
             contentIntent = getGraphPendingIntent();
         }
+        String errorText = getString(R.string.openvpn_notification_disconnected_error);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(R.drawable.ic_notification)
+                .setSubText("OpenVPN")
                 .setContentTitle(getString(R.string.notifcation_title_notconnect))
-                .setContentText(getString(R.string.openvpn_notification_disconnected_error))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setContentText(errorText)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(errorText))
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setColor(0xFFD32F2F)
                 .setDefaults(Notification.DEFAULT_ALL)
                 .setVibrate(new long[]{0, 250, 250, 250})
+                .setOnlyAlertOnce(true)
+                .setLocalOnly(true)
                 .setAutoCancel(true)
                 .setContentIntent(contentIntent);
 
-        mNotificationManager.notify(NOTIFICATION_CHANNEL_ERROR_ID.hashCode(), builder.build());
+        if (canPostNotifications()) {
+            try {
+                mNotificationManager.notify(NOTIFICATION_CHANNEL_ERROR_ID.hashCode(), builder.build());
+            } catch (Exception e) {
+                VpnStatus.logException(e);
+            }
+        }
     }
 
     @Override
@@ -1639,11 +1677,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
 
-    private Intent getWebAuthIntent(String url, Notification.Builder nbuilder)
+    private Intent getWebAuthIntent(String url, NotificationCompat.Builder nbuilder)
     {
         int reason = R.string.openurl_requested;
         nbuilder.setContentTitle(getString(reason));
         nbuilder.setContentText(url);
+        nbuilder.setStyle(new NotificationCompat.BigTextStyle().bigText(url));
 
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setData(Uri.parse(url));
@@ -1655,11 +1694,23 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         String method = info.split(":", 2)[0];
 
         NotificationManager mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (mNotificationManager == null) {
+            return;
+        }
+        String channel = NOTIFICATION_CHANNEL_USERREQ_ID;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            channel = createNotificationChannel(channel);
+        }
 
-        Notification.Builder nbuilder = new Notification.Builder(this);
-        nbuilder.setAutoCancel(true);
-        int icon = android.R.drawable.ic_dialog_info;
-        nbuilder.setSmallIcon(icon);
+        NotificationCompat.Builder nbuilder = new NotificationCompat.Builder(this, channel)
+                .setAutoCancel(true)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setSubText("OpenVPN")
+                .setColor(0xFF1565C0)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setLocalOnly(true);
 
         Intent intent;
         int reason;
@@ -1680,14 +1731,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                     return;
                 }
                 String url = parts[2];
-                String[] flags = parts[1].split(",");
-                boolean external = false;
-                for (String flag : flags) {
-                    if (flag.equals("external")) {
-                        external = true;
-                        break;
-                    }
-                }
                 intent = getWebAuthIntent(url, nbuilder);
                 break;
             }
@@ -1696,6 +1739,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 reason = R.string.crtext_requested;
                 nbuilder.setContentTitle(getString(reason));
                 nbuilder.setContentText(challenge);
+                nbuilder.setStyle(new NotificationCompat.BigTextStyle().bigText(challenge));
 
                 intent = new Intent();
                 intent.setComponent(new ComponentName(this, getPackageName() + ".activities.CredentialsPopup"));
@@ -1708,30 +1752,21 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 return;
         }
 
-        // updateStateString trigger the notification of the VPN to be refreshed, save this intent
-        // to have that notification also this intent to be set
-        PendingIntent pIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pIntent = PendingIntent.getActivity(
+                this, 4, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         VpnStatus.updateStateString("USER_INPUT", "waiting for user input", reason, LEVEL_WAITING_FOR_USER_INPUT, intent);
 
         nbuilder.setContentIntent(pIntent);
 
-        jbNotificationExtras(PRIORITY_MAX, nbuilder);
-        lpNotificationExtras(nbuilder, Notification.CATEGORY_STATUS);
-
-        String channel = NOTIFICATION_CHANNEL_USERREQ_ID;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            //noinspection NewApi
-            nbuilder.setChannelId(channel);
-        }
-
-        @SuppressWarnings("deprecation")
-        Notification notification = nbuilder.getNotification();
-
-
         int notificationId = channel.hashCode();
-
-        mNotificationManager.notify(notificationId, notification);
+        if (canPostNotifications()) {
+            try {
+                mNotificationManager.notify(notificationId, nbuilder.build());
+            } catch (Exception e) {
+                VpnStatus.logException(e);
+            }
+        }
     }
 
     void receiveAccMessage(AccMessage accMessage) {

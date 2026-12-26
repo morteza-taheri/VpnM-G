@@ -1177,7 +1177,6 @@ enum class AttemptOutcome {
                     val throughputHistory = loadThroughputHistory(networkType)
                     val all = (overrideServers ?: serverProvider())
                         .withMeasuredThroughput(priorities, history, throughputHistory)
-                        .withActiveRtt(priorities)
                         .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                     var untried = all.filter {
                         serverKey(it) !in sessionTriedKeys &&
@@ -1346,7 +1345,6 @@ enum class AttemptOutcome {
                 val throughputHistory = loadThroughputHistory(networkType)
                 val all = (overrideServers ?: serverProvider())
                     .withMeasuredThroughput(priorities, history, throughputHistory)
-                    .withActiveRtt(priorities)
                     .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                 var untried = all.filter {
                     serverKey(it) !in sessionTriedKeys &&
@@ -2439,38 +2437,14 @@ enum class AttemptOutcome {
         )
     }
 
-    private fun List<AutoModeCandidate>.withActiveRtt(
-        priorities: List<AutoModeProtocol>,
-    ): List<AutoModeCandidate> = map { it.copy(activeRttMs = representativeRtt(it, priorities)) }
-
     /**
-     * Stage 2F-F.15 (D4): Auto Connect's ranking — the Phase 1 primary keys
-     * first, then active RTT as the final tie-break.
+     * Auto Connect's history-only server ranking.
      *
-     * RTT is applied as a *pass* over the already-primary-sorted list rather
-     * than as one more `thenBy` key, because "missing RTT is neutral" (Y1-a) is
-     * not expressible as a comparable key:
-     *
-     * - `thenBy { it.activeRttMs ?: Long.MAX_VALUE }` is banned by Y1-a and for a
-     *   good reason: it would rank every unmeasured server below every measured
-     *   one, which is exactly the implicit "missing is worse" penalty the stage
-     *   forbids — and a server that simply has not been probed yet would be
-     *   demoted for it.
-     * - returning `0` from the comparator whenever either side is missing is
-     *   neutral in the pairwise sense but is NOT a valid ordering: with
-     *   `A(100ms) == B(unknown) == C(50ms)` and `C < A`, the relation is not
-     *   transitive. `sortedWith` delegates to TimSort, which detects exactly this
-     *   and throws `IllegalArgumentException: Comparison method violates its
-     *   general contract!` on lists large enough to merge — i.e. on real server
-     *   lists. Shipping that would turn a ranking nicety into a crash.
-     *
-     * So the tie-break is a stable insertion pass inside each run of
-     * equal-primary candidates: candidates with a valid RTT are ordered ascending
-     * among themselves, a candidate with no RTT never moves, and it never pushes
-     * another candidate either. RTT therefore only ever orders two candidates
-     * that both have a measurement — the semantics Y1-a asks for — with input
-     * order preserved everywhere else, which keeps the result deterministic
-     * without reaching for identity or hash codes.
+     * Orders servers solely by recorded past behaviour on the current network:
+     * observed real-traffic aggregates first ([byQuality]), then persisted
+     * history/SSID tiers ([applyHistoryTieBreak]) within exact ties. Advertised
+     * VPN Gate speed, ping, score, sessions, and active probe RTT are never
+     * used as ranking inputs.
      */
     internal fun List<AutoModeCandidate>.sortedForAutoConnect(
         history: Map<String, ServerHistoryView> = emptyMap(),
@@ -2488,11 +2462,9 @@ enum class AttemptOutcome {
             while (runEnd < ordered.size && byQuality.compare(ordered[runStart], ordered[runEnd]) == 0) {
                 runEnd++
             }
-            // Behavioural ranking is based only on real traffic; RTT is diagnostic, not a rank input.
-            // F.29 §10.2: history runs LAST inside the same equal-quality window,
-            // so it refines the RTT order instead of replacing it. The sort is
-            // stable, which is what makes "RTT first, then history, ties keep
-            // their order" true rather than merely intended.
+            // Ranking uses only recorded past behaviour (real traffic, then
+            // persisted history/SSID tiers). Advertised speed/ping/score and
+            // diagnostic probe RTT never influence candidate order.
             applyHistoryTieBreak(ordered, runStart, runEnd, history, network, wifiSsidHistory)
             runStart = runEnd
         }
@@ -2720,31 +2692,6 @@ enum class AttemptOutcome {
     }
 
     /**
-     * Insertion sort over [from, to) comparing only pairs where BOTH sides have a
-     * valid RTT. A candidate without a measured RTT acts as a barrier: it is
-     * neither moved nor moved past.
-     */
-    private fun applyRttTieBreak(
-        ordered: MutableList<AutoModeCandidate>,
-        from: Int,
-        to: Int,
-    ) {
-        for (i in from + 1 until to) {
-            val current = ordered[i]
-            val rtt = current.activeRttMs
-            if (rtt == null) continue
-            var j = i - 1
-            while (j >= 0) {
-                val previous = ordered[j].activeRttMs ?: break
-                if (previous <= rtt) break
-                ordered[j + 1] = ordered[j]
-                j--
-            }
-            ordered[j + 1] = current
-        }
-    }
-
-    /**
      * Stage 2F-F.17 (D1): one probe target per **usable** protocol, per server.
      *
      * Phase 5 emitted only `usableProtocols(...).firstOrNull()` — one endpoint per
@@ -2956,6 +2903,9 @@ enum class AttemptOutcome {
             if (fastTarget != null) {
                 val (fastServer, fastProtocol) = fastTarget
                 val fastStart = System.currentTimeMillis()
+                currentServerIndex = 0
+                totalServerCount = all.size
+                skipRequested.set(false)
                 adapter.log(
                     "[AUTO] Fast path: known-good ${fastServer.hostname ?: fastServer.ip} via ${fastProtocol.id}",
                 )
@@ -3007,6 +2957,7 @@ enum class AttemptOutcome {
                 // that reset — the operator's tap did nothing at all. The press
                 // now cancels the fast attempt (neutral history), and the server
                 // is skipped for this run as an explicit user request.
+                if (!currentCoroutineContext().isActive) return
                 if (!isNetworkAvailable()) {
                     stopForNetworkLoss("during fast-path connection")
                     return
@@ -3039,6 +2990,7 @@ enum class AttemptOutcome {
                     )
                 }
                 withContext(NonCancellable) { adapter.disconnect() }
+                adapter.awaitNativeSlotRelease(minOf(nativeSlotAwaitMs(), attemptTimeoutMs()))
                 sessionTriedKeys.add(serverKey(fastServer))
                 // A failed fast attempt is not a server verdict. Continue on the
                 // same server with its next enabled protocol; only the protocol
@@ -3075,16 +3027,15 @@ enum class AttemptOutcome {
         }
 
         val qualitySortedByQuality = throughputRanked
-            .withActiveRtt(priorities)
             .sortedForAutoConnect(history, runNetworkType, wifiSsidHistory = exactWifiHistory)
         // An unexpected drop seeds its server as the recovery target. Preserve
-        // that target at the head after quality sorting so the remaining
+        // that target at the head after history sorting so the remaining
         // protocols on that server are tested before a different server.
         val qualitySorted = if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
             val targetKey = serverKey(reconnectTarget)
             val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
             if (targetIndex > 0) {
-                adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of quality-ranked servers")
+                adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of history-ranked servers")
                 listOf(qualitySortedByQuality[targetIndex]) +
                     qualitySortedByQuality.filterIndexed { index, _ -> index != targetIndex }
             } else {
@@ -3094,7 +3045,7 @@ enum class AttemptOutcome {
             qualitySortedByQuality
         }
         adapter.log("[AUTO] Servers available = ${all.size}")
-        adapter.log("[AUTO] Sorted by quality")
+        adapter.log("[AUTO] Sorted by recorded history (no feed speed/ping/score or RTT)")
 
         // If every currently usable server/protocol pair has consumed its
         // reconnect allowance, begin a fresh Auto Mode cycle rather than
@@ -3279,7 +3230,9 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no supported protocol with remaining reconnect allowance")
                 continue
             }
-            val serverTargets = probeTargets(listOf(server), priorities)
+            val serverTargets = supported.map { protocol ->
+                ReachabilityTarget(server, protocol, probeEndpoint(server, protocol))
+            }
             if (reachabilityFilter != null && serverTargets.isNotEmpty()) {
                 val probeStartedAt = System.currentTimeMillis()
                 val gate = try {
@@ -3404,12 +3357,16 @@ enum class AttemptOutcome {
                 // Reconnect allowance is consumed at the actual protocol dial,
                 // not when the tunnel-loss callback fires. If the network is
                 // unavailable during backoff, no retry has happened yet.
+                var consumedReconnectRetryKey: String? = null
                 if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
                     val retryKey = "${serverKey(server)}|${protocol.id}"
                     val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
                     val dialNumber = synchronized(reconnectLock) {
                         val used = attemptsPerProtocol[retryKey] ?: 0
-                        if (used < retryLimit) attemptsPerProtocol[retryKey] = used + 1
+                        if (used < retryLimit) {
+                            attemptsPerProtocol[retryKey] = used + 1
+                            consumedReconnectRetryKey = retryKey
+                        }
                         used + 1
                     }
                     adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${protocol.id}")
@@ -3539,6 +3496,13 @@ enum class AttemptOutcome {
                 // non-timeout failure (v1.0.31 D-2), so the no-terminal contract of
                 // v1.0.37 is untouched.
                 if (outcome == AttemptOutcome.MISSING_CONFIG) {
+                    consumedReconnectRetryKey?.let { key ->
+                        synchronized(reconnectLock) {
+                            val current = attemptsPerProtocol[key] ?: 0
+                            if (current > 1) attemptsPerProtocol[key] = current - 1
+                            else attemptsPerProtocol.remove(key)
+                        }
+                    }
                     adapter.log(
                         "[AUTO] MISSING_CONFIG on ${server.hostname ?: server.ip}/" +
                                 "${protocol.id}; no profile bytes for this protocol, " +
@@ -3579,6 +3543,13 @@ enum class AttemptOutcome {
                 // measured 18.9 s. The run therefore died 27 ms before the native operation
                 // returned on its own. The slot release is observable, so it is waited for.
                 if (outcome == AttemptOutcome.NATIVE_BUSY) {
+                    consumedReconnectRetryKey?.let { key ->
+                        synchronized(reconnectLock) {
+                            val current = attemptsPerProtocol[key] ?: 0
+                            if (current > 1) attemptsPerProtocol[key] = current - 1
+                            else attemptsPerProtocol.remove(key)
+                        }
+                    }
                     // F.29 §8.4: our own previous native operation still held the
                     // slot, so the server was never contacted. NEUTRAL, no counter,
                     // no matter how many times this branch runs.

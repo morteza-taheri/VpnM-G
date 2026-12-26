@@ -230,16 +230,49 @@ fun AutoModeScreen(
         }
     }
 
+    fun launchVpnPrepareOrToggle() {
+        try {
+            val prepareIntent = VpnService.prepare(context)
+            if (prepareIntent == null) {
+                viewModel.onButtonPressed()
+            } else {
+                vpnPermissionLauncher.launch(prepareIntent)
+            }
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.auto_mode_error_vpn_permission),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    val batteryOptimizationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        launchVpnPrepareOrToggle()
+    }
+
+    fun checkBatteryThenPrepareVpn() {
+        // 2. Check Battery Optimization exemption (one-shot prompt)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val isIgnoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            if (!isIgnoringBattery && !viewModel.hasAskedBatteryOptimization()) {
+                showBatteryDialog = true
+                return
+            }
+        }
+
+        // 3. Check VPN Service Prepare intent
+        launchVpnPrepareOrToggle()
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ ->
-        // Continue to VPN permission check after notification check
-        val prepareIntent = VpnService.prepare(context)
-        if (prepareIntent != null) {
-            vpnPermissionLauncher.launch(prepareIntent)
-        } else {
-            viewModel.onButtonPressed()
-        }
+        // Continue to battery check then VPN permission check after notification prompt
+        checkBatteryThenPrepareVpn()
     }
 
     fun proceedWithPermissionsAndConnect() {
@@ -255,37 +288,7 @@ fun AutoModeScreen(
             }
         }
 
-        // 2. Check Battery Optimization exemption
-        //
-        // AUTOCONNECT-DEVICE-BUGS-FIX (BUG-3, spec §1.6.32): the prompt is
-        // one-shot. It used to fire whenever the app was not exempt, which is
-        // the permanent state after the user taps "Later", so every press
-        // re-opened the same dialog. The persisted flag makes it a single ask;
-        // the user can still reach the same screen from system Settings.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val isIgnoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
-            if (!isIgnoringBattery && !viewModel.hasAskedBatteryOptimization()) {
-                showBatteryDialog = true
-                return
-            }
-        }
-
-        // 3. Check VPN Service Prepare intent
-        try {
-            val prepareIntent = VpnService.prepare(context)
-            if (prepareIntent == null) {
-                viewModel.onButtonPressed()
-            } else {
-                vpnPermissionLauncher.launch(prepareIntent)
-            }
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.auto_mode_error_vpn_permission),
-                Toast.LENGTH_LONG,
-            ).show()
-        }
+        checkBatteryThenPrepareVpn()
     }
 
     fun startAutoModeWithAllChecks() {
@@ -362,8 +365,7 @@ fun AutoModeScreen(
                 showBatteryDialog = false
                 // BUG-3: the prompt is one-shot — record it on every exit path.
                 viewModel.onBatteryDialogDismissed()
-                val prepareIntent = VpnService.prepare(context)
-                if (prepareIntent != null) vpnPermissionLauncher.launch(prepareIntent) else viewModel.onButtonPressed()
+                launchVpnPrepareOrToggle()
             },
             icon = {
                 Icon(
@@ -389,18 +391,25 @@ fun AutoModeScreen(
                     showBatteryDialog = false
                     // BUG-3: record the ask before leaving for system Settings.
                     viewModel.onBatteryDialogDismissed()
-                    try {
+                    val launched = try {
                         val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                             data = Uri.parse("package:${context.packageName}")
                         }
-                        context.startActivity(intent)
+                        batteryOptimizationLauncher.launch(intent)
+                        true
                     } catch (_: Exception) {
                         try {
-                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                        } catch (_: Exception) {}
+                            batteryOptimizationLauncher.launch(
+                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                            )
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
                     }
-                    val prepareIntent = VpnService.prepare(context)
-                    if (prepareIntent != null) vpnPermissionLauncher.launch(prepareIntent) else viewModel.onButtonPressed()
+                    if (!launched) {
+                        launchVpnPrepareOrToggle()
+                    }
                 }) {
                     Text(stringResource(R.string.auto_mode_permission_battery_allow))
                 }
@@ -410,8 +419,7 @@ fun AutoModeScreen(
                     showBatteryDialog = false
                     // BUG-3: "Later" is an answer — never ask again.
                     viewModel.onBatteryDialogDismissed()
-                    val prepareIntent = VpnService.prepare(context)
-                    if (prepareIntent != null) vpnPermissionLauncher.launch(prepareIntent) else viewModel.onButtonPressed()
+                    launchVpnPrepareOrToggle()
                 }) {
                     Text(stringResource(R.string.auto_mode_permission_battery_skip))
                 }

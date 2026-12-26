@@ -310,6 +310,7 @@
     <string name="auto_mode_log_clear">Clear</string>
     <string name="auto_mode_log_empty">Module output will appear here when Auto Mode connects.</string>
     <string name="auto_mode_notification_title">Auto Mode</string>
+    <string name="auto_mode_notification_channel_desc">Shows server scanning progress while Auto Mode is connecting</string>
     <string name="auto_mode_notification_connecting">Connecting to %1$s (%2$d/%3$d)…</string>
     <string name="auto_mode_notification_connected">Connected to %1$s via %2$s</string>
     <string name="auto_mode_log_copied">Log copied to clipboard</string>
@@ -478,7 +479,8 @@
     <string name="update_check_failed_title">Check failed</string>
     <string name="update_check_failed_body">The update information could not be fetched. Check the internet connection and try again.</string>
     <string name="update_check_notification_channel">App update notifications</string>
-    <string name="update_check_notification_title">A new version of SoftEthergai is available</string>
+    <string name="update_check_notification_channel_desc">Alerts when a newer version of VpnM is available</string>
+    <string name="update_check_notification_title">A new version of VpnM is available</string>
     <string name="update_check_notification_body">Version %1$s has been published. Tap to open the download page.</string>
     <string name="server_favourite_add">Add to favourites</string>
     <string name="server_favourite_remove">Remove from favourites</string>

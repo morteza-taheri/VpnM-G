@@ -276,6 +276,7 @@
     <string name="auto_mode_log_clear">پاک‌سازی</string>
     <string name="auto_mode_log_empty">خروجی ماژول پس از اتصال حالت خودکار اینجا نمایش داده می‌شود.</string>
     <string name="auto_mode_notification_title">حالت خودکار</string>
+    <string name="auto_mode_notification_channel_desc">نمایش پیشرفت بررسی سرورها هنگام اتصال در حالت خودکار</string>
     <string name="auto_mode_notification_connecting">در حال اتصال به %1$s (%2$d/%3$d)…</string>
     <string name="auto_mode_notification_connected">متصل به %1$s از طریق %2$s</string>
     <string name="auto_mode_log_copied">گزارش در کلیپ‌بورد کپی شد</string>
@@ -408,7 +409,8 @@
     <string name="update_check_failed_title">بررسی ناموفق بود</string>
     <string name="update_check_failed_body">دریافت اطلاعات به‌روزرسانی ممکن نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید.</string>
     <string name="update_check_notification_channel">اعلان‌های به‌روزرسانی برنامه</string>
-    <string name="update_check_notification_title">نسخهٔ جدید SoftEthergai منتشر شده است</string>
+    <string name="update_check_notification_channel_desc">اطلاع‌رسانی هنگام انتشار نسخهٔ جدید VpnM</string>
+    <string name="update_check_notification_title">نسخهٔ جدید VpnM منتشر شده است</string>
     <string name="update_check_notification_body">نسخهٔ %1$s منتشر شده است. برای باز کردن صفحهٔ دریافت لمس کنید.</string>
     <string name="server_favourite_add">افزودن به موردعلاقه‌ها</string>
     <string name="server_favourite_remove">حذف از موردعلاقه‌ها</string>
