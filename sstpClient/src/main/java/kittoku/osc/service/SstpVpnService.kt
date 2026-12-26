@@ -566,7 +566,7 @@ class SstpVpnService : VpnService() {
         return NotificationCompat.Builder(this, NOTIFICATION_DISCONNECT_CHANNEL).also {
             it.setSmallIcon(R.drawable.ic_notification)
             it.setSubText("MS-SSTP")
-            it.setContentTitle(getString(R.string.notification_title, serverName))
+            it.setContentTitle(getString(R.string.sstp_notification_title, serverName))
             it.setContentText(contentText)
             it.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
             it.setCategory(NotificationCompat.CATEGORY_SERVICE)
