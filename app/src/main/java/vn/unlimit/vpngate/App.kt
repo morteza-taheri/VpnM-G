@@ -216,6 +216,16 @@ class App : Application() {
         instance = this
         dataUtil = DataUtil(this)
 
+        // Route collector logs to logcat, gated by Developer Mode: when the
+        // user turns it off, all collector/auto-mode log lines become no-ops
+        // for speed (Settings > Developer Mode).
+        vn.unlimit.vpngate.data.model.CollectorLog.sink = { Log.d("VpnGateCollector", it) }
+        vn.unlimit.vpngate.data.model.CollectorLog.enabled = dataUtil!!.getDeveloperMode()
+        vn.unlimit.vpngate.automode.AutoModeLogStore.setPaused(!dataUtil!!.getDeveloperMode())
+        // Initialize global VPN connection state tracker before any background network jobs
+        vn.unlimit.vpngate.state.GlobalVpnTracker.init(this)
+        vn.unlimit.vpngate.automode.TunnelStateWatcher.attach(this)
+
         // Permission revocation is not broadcast to apps. Re-check whenever
         // any VpnM screen returns to the foreground so the opt-in never remains
         // enabled after Android has withdrawn the required permission.
@@ -312,16 +322,6 @@ class App : Application() {
             else -> AppCompatDelegate.MODE_NIGHT_YES
         }
         AppCompatDelegate.setDefaultNightMode(themeMode)
-
-        // Route collector logs to logcat, gated by Developer Mode: when the
-        // user turns it off, all collector/auto-mode log lines become no-ops
-        // for speed (Settings > Developer Mode).
-        vn.unlimit.vpngate.data.model.CollectorLog.sink = { Log.d("VpnGateCollector", it) }
-        vn.unlimit.vpngate.data.model.CollectorLog.enabled = dataUtil!!.getDeveloperMode()
-        vn.unlimit.vpngate.automode.AutoModeLogStore.setPaused(!dataUtil!!.getDeveloperMode())
-        // Initialize global VPN connection state tracker
-        vn.unlimit.vpngate.state.GlobalVpnTracker.init(this)
-        vn.unlimit.vpngate.automode.TunnelStateWatcher.attach(this)
 
         // Scheduled server list refresh. isDue() is a cheap persisted check, so
         // calling it on every app start can never produce more than one download
