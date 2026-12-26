@@ -11,7 +11,7 @@ repositories {
 android {
     compileSdk = project.ext.compileSdkVersion
     defaultConfig {
-        applicationId "vn.unlimit.vpngatepro"
+        applicationId "com.aistudio.vpnm.kqzmxp"
         minSdkVersion project.ext.minSdkVersion
         targetSdkVersion project.ext.targetSdkVersion
         versionCode 166

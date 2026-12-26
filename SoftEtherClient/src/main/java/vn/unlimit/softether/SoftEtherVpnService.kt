@@ -119,6 +119,13 @@ class SoftEtherVpnService : VpnService() {
             manager.cancel(DISCONNECTED_NOTIFICATION_ID)
         }
 
+        fun cancelActiveNotifications(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            manager.cancel(NOTIFICATION_ID)
+            manager.cancel(DISCONNECTED_NOTIFICATION_ID)
+            manager.cancel(NOTIFICATION_CHANNEL_ERROR_ID.hashCode())
+        }
+
         /**
          * Stage 2F-F.28Y: how long teardown waits for native cleanup to be *confirmed*
          * before it reports teardown complete anyway.
@@ -492,14 +499,25 @@ class SoftEtherVpnService : VpnService() {
         }
     }
 
+    @Volatile
+    private var isServiceDestroyed = false
+
     override fun onCreate() {
         super.onCreate()
+        isServiceDestroyed = false
         Log.d(TAG, "Service created")
         // Only the channel is created here. This method runs inside the
         // startForegroundService() window, so no other binder round trip (the
         // network callback registration talks to ConnectivityService) belongs
         // on this path; it moved to startVpn() (upstream 9a7d17b).
         createNotificationChannel()
+    }
+
+    override fun onRevoke() {
+        Log.w(TAG, "VPN permission revoked; stopping SoftEther service and clearing notification")
+        mIsUserDisconnect = false
+        cancelPendingStateUpdate()
+        stopVpn(disconnectByError = false)
     }
 
     private fun triggerDisconnectNotification() {
@@ -650,9 +668,15 @@ class SoftEtherVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        isServiceDestroyed = true
         super.onDestroy()
         cancelPendingStateUpdate()
         Log.d(TAG, "Service destroyed")
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
+        if (currentState != STATE_DISCONNECTED && currentState != STATE_ERROR) {
+            sendConnectionStateBroadcast(STATE_DISCONNECTED)
+        }
         
         // Cancel any ongoing connection attempt
         connectionJob?.cancel()
@@ -1401,6 +1425,9 @@ if (sessionPolicy.isRunning) {
         publishRuntimeTelemetry(null)
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
 
+        // Cancel any queued rate-limited notification update before tearing down UI state.
+        cancelPendingStateUpdate()
+
         // Cancel the connection coroutine so it won't interfere
         connectionJob?.cancel()
         connectionJob = null
@@ -1413,6 +1440,7 @@ if (sessionPolicy.isRunning) {
         // right away.
         showDisconnectedNotification()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
 
         // Snapshot references and clear them immediately so onDestroy()
         // won't try to free the same resources concurrently.
@@ -1935,6 +1963,7 @@ if (sessionPolicy.isRunning) {
     }
 
     private fun updateNotification(content: String, showDisconnectAction: Boolean = true) {
+        if (isServiceDestroyed || sessionPolicy.isStopping) return
         val notification = createNotification(content, showDisconnectAction)
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         safeNotify(notificationManager, NOTIFICATION_ID, notification)
@@ -1943,7 +1972,9 @@ if (sessionPolicy.isRunning) {
     private fun handleTrafficUpdate(snapshot: SoftEtherTrafficSnapshot) {
         accumulatePersistedTraffic(snapshot.diffInBytes, snapshot.diffOutBytes)
         notifyTrafficListeners(snapshot)
-        if (currentState == STATE_CONNECTED && mDisplaySpeed) {
+        if (!isServiceDestroyed && !sessionPolicy.isStopping && controller != null &&
+            currentState == STATE_CONNECTED && mDisplaySpeed
+        ) {
             updateNotification(formatTrafficSnapshot(snapshot))
         }
     }

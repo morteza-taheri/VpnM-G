@@ -19,9 +19,10 @@ class ExampleInstrumentedTest {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getTargetContext()
 
-        Assert.assertTrue(
-            "app under test should be vn.unlimit.vpngate or vn.unlimit.vpngatepro",
-            appContext.packageName.startsWith("vn.unlimit.vpngate")
+        Assert.assertEquals(
+            "app under test should match BuildConfig.APPLICATION_ID",
+            BuildConfig.APPLICATION_ID,
+            appContext.packageName
         )
     }
 }
