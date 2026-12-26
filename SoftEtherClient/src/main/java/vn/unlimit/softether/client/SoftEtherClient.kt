@@ -35,6 +35,7 @@ class SoftEtherClient {
 
     init {
         try {
+            org.softether.android.SeNative.ensureLoaded()
             System.loadLibrary("softether")
         } catch (e: UnsatisfiedLinkError) {
             Log.w(tag, "Native softether library unavailable in this build: ${e.message}")
