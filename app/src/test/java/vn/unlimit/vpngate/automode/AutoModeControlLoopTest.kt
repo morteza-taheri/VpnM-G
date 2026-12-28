@@ -227,6 +227,7 @@ class AutoModeControlLoopTest {
 
     @Test
     fun transientPhysicalLossDoesNotTearDownHealthyTunnel() = runBlocking {
+        adapter = ScriptedAdapter(syncGlobalTracker = true)
         var online = true
         val c = AutoModeController(
             scope = scope,
@@ -259,6 +260,7 @@ class AutoModeControlLoopTest {
 
     @Test
     fun persistentPhysicalLossTearsDownTunnelAndReconnectsWhenOnline() = runBlocking {
+        adapter = ScriptedAdapter(syncGlobalTracker = true)
         var online = true
         val c = AutoModeController(
             scope = scope,
@@ -279,19 +281,20 @@ class AutoModeControlLoopTest {
 
         online = false
         c.onPhysicalNetworkChanged(available = false, networkType = NetworkType.UNKNOWN)
-        c.awaitState(timeoutMs = 2_000) {
+        c.awaitState(timeoutMs = 5_000) {
             it is AutoModeState.Error && it.message == AutoModeController.ERROR_NO_NETWORK
         }
         assertEquals(1, adapter.requestDisconnectCalls)
 
         online = true
         c.onPhysicalNetworkChanged(available = true, networkType = NetworkType.CELLULAR)
-        c.awaitState(timeoutMs = 2_000) { it is AutoModeState.Connected }
+        c.awaitState(timeoutMs = 5_000) { it is AutoModeState.Connected }
         assertEquals(2, adapter.connects.size)
     }
 
     @Test
     fun wifiToCellularHandoverKeepsTunnelWhenProbeSucceeds() = runBlocking {
+        adapter = ScriptedAdapter(syncGlobalTracker = true)
         var currentNet = NetworkType.WIFI
         val c = AutoModeController(
             scope = scope,

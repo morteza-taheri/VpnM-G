@@ -1631,6 +1631,10 @@ enum class AttemptOutcome {
                 }
                 val signal = kotlinx.coroutines.CompletableDeferred<Unit>()
                 networkAvailableSignal = signal
+                if (isNetworkAvailable()) {
+                    if (networkAvailableSignal === signal) networkAvailableSignal = null
+                    continue
+                }
                 val pollMs = if (System.currentTimeMillis() < fastUntil) {
                     NETWORK_RETRY_POLL_MS
                 } else {
