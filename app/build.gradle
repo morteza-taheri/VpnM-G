@@ -14,7 +14,7 @@ android {
         applicationId "com.aistudio.vpnm.kqzmxp"
         minSdkVersion project.ext.minSdkVersion
         targetSdkVersion project.ext.targetSdkVersion
-        versionCode 166
+        versionCode 168
         versionName "2.4.32"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ksp {

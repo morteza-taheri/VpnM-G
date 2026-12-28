@@ -83,6 +83,16 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         onTunnelLost?.invoke()
     }
 
+    /**
+     * Called when ConnectivityManager confirms all system VPN transports are gone.
+     * Clears [connectedStack] before invoking [onTunnelLost] so a late per-stack
+     * disconnect event cannot double-report the same drop.
+     */
+    fun notifySystemVpnLost() {
+        connectedStack = null
+        onTunnelLost?.invoke()
+    }
+
     fun attach(context: android.content.Context) {
         if (prefs != null) return
         prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)

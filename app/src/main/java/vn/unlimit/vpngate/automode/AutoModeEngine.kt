@@ -58,6 +58,15 @@ object AutoModeEngine {
         ensure().skipToNextServer()
     }
 
+    /**
+     * Notify the active Auto Mode controller immediately when the user toggles
+     * "Auto-Reconnect in Auto Mode". Does not initialize the engine if it has
+     * never been created yet.
+     */
+    fun onAutoReconnectSettingChanged(enabled: Boolean) {
+        controller?.onAutoReconnectSettingChanged(enabled)
+    }
+
     fun ensure(dataUtil: DataUtil? = null, serversProvider: (suspend () -> List<AutoModeCandidate>)? = null): AutoModeController {
         controller?.let { return it }
         synchronized(this) {
@@ -276,6 +285,11 @@ object AutoModeEngine {
             )
             controller = created
             _state.value = created.state.value
+            // Wire physical uplink transitions (Wi-Fi <-> Mobile Data and loss/recovery)
+            // into the controller's handover & persistent retry loop.
+            vn.unlimit.vpngate.state.GlobalVpnTracker.onPhysicalNetworkChanged = { available, networkType ->
+                created.onPhysicalNetworkChanged(available, networkType)
+            }
             // Try next server button: interrupt the in-flight attempt via
             // the adapter (fail the tunnel wait + tear down the service).
             created.setSkipSignal { adapter.skipCurrent() }

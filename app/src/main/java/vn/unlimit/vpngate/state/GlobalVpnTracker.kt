@@ -14,14 +14,20 @@ import android.os.Looper
 import android.util.Log
 import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.ConnectionStatus
+import de.blinkt.openvpn.core.OpenVPNService
+import de.blinkt.openvpn.core.ProfileManager
 import de.blinkt.openvpn.core.VpnStatus
 import kittoku.osc.preference.OscPrefKey
+import kittoku.osc.service.ACTION_VPN_DISCONNECT
+import kittoku.osc.service.SstpVpnService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TunnelHealth
 import vn.unlimit.vpngate.automode.TunnelStateWatcher
+import vn.unlimit.vpngate.history.NetworkType
+import vn.unlimit.vpngate.history.NetworkTypeClassifier
 
 /**
  * High-level connection states across all VPN protocols.
@@ -347,12 +353,30 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                     serverIp = ip
                 )
             } else if (_vpnState.value.protocol == "SSTP" && _vpnState.value.status == VpnConnectionStatus.CONNECTED) {
-                updateState(VpnConnectionStatus.DISCONNECTED)
+                updateState(VpnConnectionStatus.DISCONNECTED, protocol = "SSTP")
             }
         }
     }
 
     private var vpnNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var physicalNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var pendingPhysicalDispatch: Runnable? = null
+
+    /** Last physical uplink state delivered to [onPhysicalNetworkChanged]. */
+    @Volatile
+    private var lastPhysicalAvailable: Boolean? = null
+
+    @Volatile
+    private var lastPhysicalNetworkType: NetworkType = NetworkType.UNKNOWN
+
+    /**
+     * Notified whenever the validated physical uplink (excluding VPN) changes
+     * availability or switches between Wi-Fi and Cellular.
+     * Immediate on recovery (`available == true` after loss), debounced on loss
+     * or transport switches so transient handover blips do not spam callers.
+     */
+    @Volatile
+    var onPhysicalNetworkChanged: ((available: Boolean, networkType: NetworkType) -> Unit)? = null
 
     /**
      * R4b: the system VPN [Network] the watcher last saw, or null when there
@@ -688,6 +712,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         SoftEtherVpnService.addStateListener(this)
         VpnStatus.addStateListener(this)
         registerSystemVpnWatcher(context.applicationContext)
+        registerPhysicalNetworkWatcher(context.applicationContext)
     }
 
     private fun registerSystemVpnWatcher(context: Context) {
@@ -731,15 +756,25 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                             }
                         }.getOrDefault(false)
                         if (!hasVpnTransport && currentStatus == VpnConnectionStatus.CONNECTED) {
-                            Log.w("GlobalVpnTracker", "All system VPN transports lost while connected! Triggering fast disconnect.")
-                            TunnelStateWatcher.onTunnelLost?.invoke()
-                            updateState(VpnConnectionStatus.DISCONNECTED)
-                            runCatching {
-                                val ctx = appContext ?: return@runCatching
-                                val seIntent = Intent(ctx, SoftEtherVpnService::class.java).apply {
-                                    action = SoftEtherVpnService.ACTION_DISCONNECT
+                            val activeProtocols = synchronized(stateLock) {
+                                (liveStacks.map { it.protocol } + listOfNotNull(_vpnState.value.protocol)).distinct()
+                            }
+                            Log.w(
+                                "GlobalVpnTracker",
+                                "All system VPN transports lost while connected ($activeProtocols)! Triggering fast disconnect.",
+                            )
+                            TunnelStateWatcher.notifySystemVpnLost()
+                            if (activeProtocols.isEmpty()) {
+                                updateState(VpnConnectionStatus.DISCONNECTED)
+                            } else {
+                                activeProtocols.forEach { protocol ->
+                                    updateState(VpnConnectionStatus.DISCONNECTED, protocol = protocol)
                                 }
-                                ctx.startService(seIntent)
+                            }
+                            val ctx = appContext
+                            if (ctx != null) {
+                                val targets = activeProtocols.ifEmpty { listOf("SoftEther", "OpenVPN", "SSTP") }
+                                targets.forEach { protocol -> stopStackService(ctx, protocol) }
                             }
                         }
                     }, VPN_LOST_RECHECK_MS)
@@ -749,6 +784,109 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
             cm.registerNetworkCallback(request, callback)
         } catch (e: Exception) {
             Log.e("GlobalVpnTracker", "Failed to register VPN NetworkCallback", e)
+        }
+    }
+
+    private fun registerPhysicalNetworkWatcher(context: Context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        lastPhysicalAvailable = isAnyNetworkAvailable()
+        lastPhysicalNetworkType = NetworkTypeClassifier.current(context)
+        try {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    schedulePhysicalNetworkReconcile(context, reason = "onAvailable")
+                }
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                    schedulePhysicalNetworkReconcile(context, reason = "onCapabilitiesChanged")
+                }
+
+                override fun onLost(network: Network) {
+                    schedulePhysicalNetworkReconcile(context, reason = "onLost")
+                }
+            }
+            physicalNetworkCallback = callback
+            cm.registerNetworkCallback(request, callback)
+        } catch (e: Exception) {
+            Log.e("GlobalVpnTracker", "Failed to register physical NetworkCallback", e)
+        }
+    }
+
+    private fun schedulePhysicalNetworkReconcile(context: Context, reason: String) {
+        val availableNow = isAnyNetworkAvailable()
+        val prevAvailable = lastPhysicalAvailable
+        val typeNow = NetworkTypeClassifier.current(context)
+        val prevType = lastPhysicalNetworkType
+
+        // Uplink recovery (offline -> online) is delivered immediately so retry loops
+        // wake without waiting for debounce or poll timers.
+        if (availableNow && prevAvailable == false) {
+            pendingPhysicalDispatch?.let { mainHandler.removeCallbacks(it) }
+            pendingPhysicalDispatch = null
+            dispatchPhysicalNetworkState(availableNow, typeNow, reason)
+            return
+        }
+
+        // Ignore redundant callbacks where neither availability nor transport changed.
+        if (availableNow == prevAvailable && typeNow == prevType) return
+
+        pendingPhysicalDispatch?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            pendingPhysicalDispatch = null
+            val latestAvailable = isAnyNetworkAvailable()
+            val latestType = NetworkTypeClassifier.current(context)
+            dispatchPhysicalNetworkState(latestAvailable, latestType, reason)
+        }
+        pendingPhysicalDispatch = task
+        mainHandler.postDelayed(task, PHYSICAL_NETWORK_DEBOUNCE_MS)
+    }
+
+    private fun dispatchPhysicalNetworkState(
+        available: Boolean,
+        networkType: NetworkType,
+        reason: String,
+    ) {
+        val prevAvailable = lastPhysicalAvailable
+        val prevType = lastPhysicalNetworkType
+        if (available == prevAvailable && networkType == prevType) return
+        lastPhysicalAvailable = available
+        lastPhysicalNetworkType = networkType
+        Log.d(
+            "GlobalVpnTracker",
+            "Physical network transition ($reason): available=$prevAvailable->$available, type=$prevType->$networkType",
+        )
+        onPhysicalNetworkChanged?.invoke(available, networkType)
+    }
+
+    private fun stopStackService(context: Context, protocol: String) {
+        val intent = when (protocol) {
+            "SoftEther" -> Intent(context, SoftEtherVpnService::class.java).apply {
+                action = SoftEtherVpnService.ACTION_DISCONNECT
+            }
+            "OpenVPN" -> {
+                runCatching { ProfileManager.setConntectedVpnProfileDisconnected(context) }
+                Intent(context, OpenVPNService::class.java).apply {
+                    action = OpenVPNService.DISCONNECT_VPN
+                }
+            }
+            "SSTP" -> Intent(context, SstpVpnService::class.java).apply {
+                action = ACTION_VPN_DISCONNECT
+            }
+            else -> return
+        }
+        try {
+            context.startService(intent)
+        } catch (e: IllegalStateException) {
+            Log.w("GlobalVpnTracker", "Background disconnect refused for $protocol; falling back to stopService (${e.message})")
+            runCatching { context.stopService(intent) }
+        } catch (e: Exception) {
+            Log.w("GlobalVpnTracker", "Failed to disconnect $protocol: ${e.message}")
         }
     }
 
@@ -772,9 +910,11 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         errorMessage: String? = null
     ) {
         var publishedState: GlobalVpnState? = null
+        var displacedProtocols: List<String> = emptyList()
         synchronized(stateLock) {
+            val previousLive = liveStacks.toList()
             val verdict = VpnStackLedger.reconcile(
-                live = liveStacks.toList(),
+                live = previousLive,
                 current = _vpnState.value,
                 event = VpnStackEvent(
                     status = status,
@@ -790,6 +930,11 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
             verdict.publish?.let {
                 publishedState = it
                 _vpnState.value = it
+                if (status == VpnConnectionStatus.CONNECTED && it.status == VpnConnectionStatus.CONNECTED && it.protocol != null) {
+                    displacedProtocols = previousLive.map { report -> report.protocol }
+                        .filter { liveProtocol -> liveProtocol != it.protocol }
+                        .distinct()
+                }
                 // v1.0.41 (§1.6.34 / A2): anchor the CONNECTED transition. Only a
                 // *transition* stamps it — the A-3 ledger republishes a surviving
                 // stack when the other one tears down, and re-stamping there would
@@ -810,6 +955,13 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         val published = publishedState
         val ctx = appContext
         if (ctx != null && published != null && published.status == VpnConnectionStatus.CONNECTED && published.protocol != null) {
+            if (displacedProtocols.isNotEmpty()) {
+                Log.w(
+                    "GlobalVpnTracker",
+                    "Displacing competing tunnel stack(s) $displacedProtocols in favor of ${published.protocol}",
+                )
+                displacedProtocols.forEach { displaced -> stopStackService(ctx, displaced) }
+            }
             vn.unlimit.vpngate.utils.NotificationPolicy.enforceSingleActiveTunnelNotification(ctx, published.protocol)
         }
     }
@@ -959,7 +1111,9 @@ enum class SelfExclusion { UNKNOWN, NOT_EXCLUDED, EXCLUDED }
  * is inlined at the call site by the Kotlin compiler, so referencing it from a
  * JVM test costs nothing and initializes nothing.
  */
-internal const val VPN_LOST_RECHECK_MS = 50L
+internal const val VPN_LOST_RECHECK_MS = 250L
+
+internal const val PHYSICAL_NETWORK_DEBOUNCE_MS = 300L
 
 /**
  * v1.0.41 (§1.6.34): the pure decision behind

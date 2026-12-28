@@ -701,6 +701,7 @@ fun AutoModeScreen(
                         onValueChange = {
                             autoReconnect = it
                             viewModel.dataUtil.setAutoReconnectInAutoMode(it)
+                            AutoModeEngine.onAutoReconnectSettingChanged(it)
                         },
                     ),
             ) {

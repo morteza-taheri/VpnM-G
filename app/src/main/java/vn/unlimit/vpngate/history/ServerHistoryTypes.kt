@@ -163,6 +163,9 @@ object HistoryFailureReason {
     /** The liveness watchdog saw no proof of life. Attribution unknown. */
     const val LOST_SILENT = "LOST_SILENT"
 
+    /** A physical network switch (e.g. Wi-Fi <-> Cellular) left the tunnel dead. */
+    const val LOST_HANDOVER = "LOST_HANDOVER"
+
     /** Anything the current evidence cannot attribute. */
     const val UNKNOWN = "UNKNOWN"
 }

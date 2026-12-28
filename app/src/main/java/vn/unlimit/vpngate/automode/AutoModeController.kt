@@ -339,6 +339,12 @@ class AutoModeController(
     private val quarantine: ServerQuarantine = ServerQuarantine(),
     /** Recent real-download rates keyed by host/protocol for the current physical network. */
     private val throughputHistoryProvider: suspend (NetworkType) -> Map<String, ThroughputRankingSample> = { emptyMap() },
+    /** Grace period before tearing down a nominally connected tunnel after physical uplink loss. */
+    private val physicalLossGraceMs: Long = PHYSICAL_LOSS_GRACE_MS,
+    /** Delay between immediate probes after a Wi-Fi <-> Cellular switch. */
+    private val handoverProbeRetryDelayMs: Long = HANDOVER_PROBE_RETRY_DELAY_MS,
+    /** Number of immediate probes executed after a Wi-Fi <-> Cellular switch. */
+    private val handoverProbeAttempts: Int = HANDOVER_PROBE_ATTEMPTS,
 ) {
     interface ConnectionAdapter {
         /** Initiate the connection for [candidate] via [protocol]. */
@@ -824,6 +830,10 @@ enum class AttemptOutcome {
          */
         const val NETWORK_RETRY_WINDOW_MS: Long = 10 * 60 * 1000L
         const val NETWORK_RETRY_POLL_MS: Long = 2_000L
+        const val NETWORK_RETRY_SLOW_POLL_MS: Long = 15_000L
+        const val PHYSICAL_LOSS_GRACE_MS: Long = 5_000L
+        const val HANDOVER_PROBE_RETRY_DELAY_MS: Long = 2_000L
+        const val HANDOVER_PROBE_ATTEMPTS: Int = 2
     }
 
     /**
@@ -882,6 +892,27 @@ enum class AttemptOutcome {
     private var networkRetryJob: Job? = null
         private set
 
+    private var handoverCheckJob: Job? = null
+    private var physicalLossJob: Job? = null
+
+    @Volatile
+    private var currentObservedNetworkType: NetworkType = NetworkType.UNKNOWN
+
+    @Volatile
+    private var pendingHandoverLossMessage: String? = null
+
+    @Volatile
+    private var pendingHandoverLossReason: String? = null
+
+    @Volatile
+    private var lastDropWasNetworkChange: Boolean = false
+
+    @Volatile
+    private var lastLossNeedsTeardown: Boolean = false
+
+    @Volatile
+    private var networkAvailableSignal: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     /**
      * v1.0.52 (§1.6.44) TASK B.3(a): the single-owner transition lock.
      *
@@ -920,6 +951,13 @@ enum class AttemptOutcome {
         // the first one began.
         networkRetryJob?.cancel()
         networkRetryJob = null
+        networkAvailableSignal = null
+        handoverCheckJob?.cancel()
+        handoverCheckJob = null
+        physicalLossJob?.cancel()
+        physicalLossJob = null
+        pendingHandoverLossMessage = null
+        pendingHandoverLossReason = null
         // A user or network-retry start supersedes any pending recovery.
         recoveryJob?.cancel()
         recoveryJob = null
@@ -1149,6 +1187,12 @@ enum class AttemptOutcome {
                 skipInFlight = true
                 connectedWatcher?.cancel()
                 connectedWatcher = null
+                handoverCheckJob?.cancel()
+                handoverCheckJob = null
+                physicalLossJob?.cancel()
+                physicalLossJob = null
+                pendingHandoverLossMessage = null
+                pendingHandoverLossReason = null
                 // R8: disarm BEFORE tearing down — this is a deliberate user move,
                 // never an unexpected drop (path F).
                 TunnelStateWatcher.onTunnelLost = null
@@ -1463,31 +1507,49 @@ enum class AttemptOutcome {
                 // so a genuine OS-level loss is still reported first.
                 val wd = watchdog
                 val activeProbe = livenessProbe
-                if (wd != null && activeProbe != null) {
-                    val now = System.currentTimeMillis()
+                val handoverFailure = pendingHandoverLossMessage
+                val now = System.currentTimeMillis()
+                val silenceTimedOut = if (wd != null && activeProbe != null) {
                     if (isScreenOffOrDeviceIdle()) {
                         // Do not spend the liveness silence budget while Android
                         // defers background network activity in deep Doze. Refresh
                         // the watchdog baseline; on exit, fresh probes must prove
                         // life before another silence window can expire.
                         wd.onProvenAlive(now)
+                        false
                     } else if (activeProbe.consumeProof()) {
                         wd.onProvenAlive(now)
+                        false
                     } else if (now < graceUntil) {
                         // Ramp-up grace: the additional connections are still being
                         // opened, so a silent probe here is expected, not a verdict.
                         // (See BLOCK v1.0.80 for the device measurement.)
-                    } else if (wd.onSample(now)) {
-                        reportArmedTunnelLoss(
-                            "[AUTO] No proof of life for " +
-                                "${TunnelLivenessWatchdog.DEFAULT_SILENCE_TIMEOUT_MS}ms; " +
-                                "tunnel considered lost",
-                            connectedCandidate,
-                            HistoryFailureReason.LOST_SILENT,
-                            expectedEpoch = watcherEpoch,
-                        )
-                        break
+                        false
+                    } else {
+                        wd.onSample(now)
                     }
+                } else {
+                    false
+                }
+                if (handoverFailure != null || silenceTimedOut) {
+                    val lossMsg = handoverFailure
+                        ?: ("[AUTO] No proof of life for " +
+                            "${TunnelLivenessWatchdog.DEFAULT_SILENCE_TIMEOUT_MS}ms; " +
+                            "tunnel considered lost")
+                    val lossReason = if (handoverFailure != null) {
+                        pendingHandoverLossReason ?: HistoryFailureReason.LOST_HANDOVER
+                    } else {
+                        HistoryFailureReason.LOST_SILENT
+                    }
+                    pendingHandoverLossMessage = null
+                    pendingHandoverLossReason = null
+                    reportArmedTunnelLoss(
+                        lossMsg,
+                        connectedCandidate,
+                        lossReason,
+                        expectedEpoch = watcherEpoch,
+                    )
+                    break
                 }
             }
         }
@@ -1526,51 +1588,183 @@ enum class AttemptOutcome {
             return
         }
         networkRetryJob?.cancel()
-        // A user stop increments [sessionEpoch]. A retry armed in an older
-        // session must never dial into a newer one: `stop()` cancels this job,
-        // but cancellation is cooperative, and the window between the
-        // `isActive` check below and the `start()` call has no suspension
-        // point — a stop landing there left the retry free to reconnect the
-        // tunnel the user had just disconnected.
         val epoch = sessionEpoch.get()
         networkRetryJob = scope.launch {
             adapter.log(
-                "[AUTO] No network; waiting up to ${NETWORK_RETRY_WINDOW_MS / 60_000} min " +
-                    "for connectivity before retrying",
+                "[AUTO] No network; waiting up to ${NETWORK_RETRY_WINDOW_MS / 60_000} min at " +
+                    "fast poll ${NETWORK_RETRY_POLL_MS}ms, then slow poll ${NETWORK_RETRY_SLOW_POLL_MS}ms",
             )
-            val deadline = System.currentTimeMillis() + NETWORK_RETRY_WINDOW_MS
-            while (System.currentTimeMillis() < deadline) {
-                kotlinx.coroutines.                delay(NETWORK_RETRY_POLL_MS)
-                if (!currentCoroutineContext().isActive) return@launch
+            val fastUntil = System.currentTimeMillis() + NETWORK_RETRY_WINDOW_MS
+            while (currentCoroutineContext().isActive) {
                 if (sessionEpoch.get() != epoch) {
                     adapter.log("[AUTO] Session ended; dropping the network retry")
+                    return@launch
+                }
+                if (!autoReconnectEnabled()) {
+                    adapter.log("[AUTO] Auto-Reconnect disabled; stopping network retry")
                     return@launch
                 }
                 if (isRunning) {
                     adapter.log("[AUTO] A run is already active; dropping the network retry")
                     return@launch
                 }
-                if (!isNetworkAvailable()) continue
-                // Re-checked immediately before dialling: `stop()` may have run
-                // between the checks above and here.
-                if (sessionEpoch.get() != epoch) {
-                    adapter.log("[AUTO] Session ended; dropping the network retry")
+                if (isNetworkAvailable()) {
+                    if (sessionEpoch.get() != epoch) {
+                        adapter.log("[AUTO] Session ended; dropping the network retry")
+                        return@launch
+                    }
+                    if (!autoReconnectEnabled()) {
+                        adapter.log("[AUTO] Auto-Reconnect disabled; stopping network retry")
+                        return@launch
+                    }
+                    if (isConnectingToAnotherServer(null)) {
+                        adapter.log("[AUTO] Another server is connecting; dropping the network retry")
+                        return@launch
+                    }
+                    adapter.log("[AUTO] Network is back; reconnecting")
+                    pendingReconnectServer = null
+                    overrideServers = remainingCandidates.ifEmpty { null }
+                    runOrigin = ConnectionOrigin.AUTO_RECONNECT
+                    networkAvailableSignal = null
+                    start()
                     return@launch
                 }
-                adapter.log("[AUTO] Network is back; reconnecting")
-                // Same seeding as an unexpected disconnect: whatever the previous
-                // run had left to try, then the normal order. Origin is
-                // AUTO_RECONNECT because the app, not the user, is dialling.
-                pendingReconnectServer = null
-                overrideServers = remainingCandidates.ifEmpty { null }
-                runOrigin = ConnectionOrigin.AUTO_RECONNECT
-                start()
+                val signal = kotlinx.coroutines.CompletableDeferred<Unit>()
+                networkAvailableSignal = signal
+                val pollMs = if (System.currentTimeMillis() < fastUntil) {
+                    NETWORK_RETRY_POLL_MS
+                } else {
+                    NETWORK_RETRY_SLOW_POLL_MS
+                }
+                withTimeoutOrNull(pollMs) { signal.await() }
+                if (networkAvailableSignal === signal) networkAvailableSignal = null
+            }
+        }
+    }
+
+    /**
+     * Applies a live change to the "Auto-Reconnect in Auto Mode" toggle.
+     * Turning it OFF immediately cancels pending recovery, handover checks, and
+     * network-retry loops without tearing down an active connected tunnel.
+     * Turning it ON while parked in [ERROR_NO_NETWORK] resumes waiting for connectivity.
+     */
+    fun onAutoReconnectSettingChanged(enabled: Boolean) {
+        synchronized(transitionLock) {
+            if (!enabled) {
+                val hadPending = recoveryJob?.isActive == true ||
+                    networkRetryJob?.isActive == true ||
+                    handoverCheckJob?.isActive == true ||
+                    physicalLossJob?.isActive == true
+                recoveryJob?.cancel()
+                recoveryJob = null
+                networkRetryJob?.cancel()
+                networkRetryJob = null
+                networkAvailableSignal = null
+                handoverCheckJob?.cancel()
+                handoverCheckJob = null
+                physicalLossJob?.cancel()
+                physicalLossJob = null
+                pendingHandoverLossMessage = null
+                pendingHandoverLossReason = null
+                lastDropWasNetworkChange = false
+                lastLossNeedsTeardown = false
+                if (hadPending) {
+                    adapter.log("[AUTO] Auto-Reconnect disabled; cancelled pending recovery/retry loops")
+                } else {
+                    adapter.log("[AUTO] Auto-Reconnect disabled")
+                }
+            } else {
+                adapter.log("[AUTO] Auto-Reconnect enabled")
+                val err = _state.value as? AutoModeState.Error
+                if (!isRunning && !isTunnelBusy() && err?.message == ERROR_NO_NETWORK) {
+                    scheduleNetworkRetry()
+                }
+            }
+        }
+    }
+
+    /**
+     * Reacts to validated physical uplink changes (Wi-Fi <-> Mobile Data transitions,
+     * uplink loss, and uplink restoration).
+     */
+    fun onPhysicalNetworkChanged(available: Boolean, networkType: NetworkType) {
+        if (available) {
+            // Wake any waiting network retry immediately rather than waiting for poll delay.
+            networkAvailableSignal?.complete(Unit)
+        }
+        synchronized(transitionLock) {
+            if (available) {
+                physicalLossJob?.cancel()
+                physicalLossJob = null
+
+                if (_state.value is AutoModeState.Connected) {
+                    val prev = currentObservedNetworkType
+                    if (networkType != NetworkType.UNKNOWN) {
+                        currentObservedNetworkType = networkType
+                    }
+                    if (prev != NetworkType.UNKNOWN && networkType != NetworkType.UNKNOWN && prev != networkType) {
+                        startHandoverCheckLocked(prev, networkType, sessionEpoch.get())
+                    }
+                } else if (networkType != NetworkType.UNKNOWN) {
+                    currentObservedNetworkType = networkType
+                }
+            } else {
+                if (_state.value is AutoModeState.Connected && autoReconnectEnabled()) {
+                    val epoch = sessionEpoch.get()
+                    if (physicalLossJob?.isActive != true) {
+                        adapter.log("[AUTO] Physical uplink lost while connected; starting ${physicalLossGraceMs}ms handover grace")
+                        physicalLossJob = scope.launch {
+                            delay(physicalLossGraceMs)
+                            if (!currentCoroutineContext().isActive) return@launch
+                            if (sessionEpoch.get() != epoch) return@launch
+                            if (_state.value !is AutoModeState.Connected) return@launch
+                            if (!autoReconnectEnabled()) return@launch
+                            if (isNetworkAvailable()) return@launch
+                            stopConnectedForNetworkLoss(epoch)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startHandoverCheckLocked(from: NetworkType, to: NetworkType, expectedEpoch: Int) {
+        handoverCheckJob?.cancel()
+        adapter.log("[AUTO] Physical network switched ($from -> $to); verifying active tunnel")
+        handoverCheckJob = scope.launch {
+            val attempts = handoverProbeAttempts.coerceAtLeast(1)
+            for (attempt in 1..attempts) {
+                if (!currentCoroutineContext().isActive) return@launch
+                if (sessionEpoch.get() != expectedEpoch) return@launch
+                if (_state.value !is AutoModeState.Connected) return@launch
+                if (isScreenOffOrDeviceIdle()) {
+                    adapter.log("[AUTO] Skipping handover probe while device is idle/screen off")
+                    return@launch
+                }
+                val probe = livenessProbe ?: return@launch
+                if (probe.probeNow()) {
+                    adapter.log("[AUTO] Active tunnel survived network switch ($from -> $to)")
+                    return@launch
+                }
+                if (attempt < attempts) {
+                    delay(handoverProbeRetryDelayMs)
+                }
+            }
+            if (sessionEpoch.get() != expectedEpoch) return@launch
+            if (_state.value !is AutoModeState.Connected) return@launch
+            if (!autoReconnectEnabled()) {
+                adapter.log("[AUTO] Tunnel unresponsive after $from -> $to switch, but Auto-Reconnect is off")
                 return@launch
             }
-            adapter.log(
-                "[AUTO] Network did not return within ${NETWORK_RETRY_WINDOW_MS / 60_000} min; " +
-                    "stopping",
-            )
+            if (!isNetworkAvailable()) {
+                adapter.log("[AUTO] Network unavailable after $from -> $to switch; deferring to uplink retry")
+                stopConnectedForNetworkLoss(expectedEpoch)
+                return@launch
+            }
+            lastDropWasNetworkChange = true
+            pendingHandoverLossReason = HistoryFailureReason.LOST_HANDOVER
+            pendingHandoverLossMessage =
+                "[AUTO] Tunnel unresponsive after network switch ($from -> $to); reconnecting on new network"
         }
     }
 
@@ -1637,6 +1831,14 @@ enum class AttemptOutcome {
         connectedWatcher = null
         stopLivenessProbe()
         TunnelStateWatcher.onTunnelLost = null
+        handoverCheckJob?.cancel()
+        handoverCheckJob = null
+        physicalLossJob?.cancel()
+        physicalLossJob = null
+        pendingHandoverLossMessage = null
+        pendingHandoverLossReason = null
+        lastLossNeedsTeardown = lossReason == HistoryFailureReason.LOST_SILENT ||
+            lossReason == HistoryFailureReason.LOST_HANDOVER
         // F.29 §8.4: record the loss against the server we were connected to.
         // The protocol is captured BEFORE the launch (and the field cleared
         // synchronously) so the non-awaited coroutine can never observe a
@@ -1647,8 +1849,35 @@ enum class AttemptOutcome {
         recordLoss(dropped, lossReason, droppedProtocol, droppedNetworkSnapshot)
         connectedProtocolForHistory = null
         connectedNetworkSnapshot = null
-        noteTunnelUptime(dropped, droppedProtocol)
+        if (lossReason != HistoryFailureReason.LOST_HANDOVER) {
+            noteTunnelUptime(dropped, droppedProtocol)
+        }
         launchRecovery(dropped, droppedProtocol, expectedEpoch)
+    }
+
+    private fun stopConnectedForNetworkLoss(expectedEpoch: Int) {
+        synchronized(transitionLock) {
+            if (sessionEpoch.get() != expectedEpoch) return
+            if (_state.value !is AutoModeState.Connected) return
+            if (!lossReported.compareAndSet(false, true)) return
+            adapter.log("[AUTO] Physical uplink remained unavailable; tearing down stranded tunnel and waiting for network")
+            connectedWatcher?.cancel()
+            connectedWatcher = null
+            handoverCheckJob?.cancel()
+            handoverCheckJob = null
+            physicalLossJob?.cancel()
+            physicalLossJob = null
+            pendingHandoverLossMessage = null
+            pendingHandoverLossReason = null
+            stopLivenessProbe()
+            TunnelStateWatcher.onTunnelLost = null
+            connectedProtocolForHistory = null
+            connectedNetworkSnapshot = null
+            connectedCandidate = null
+            adapter.requestDisconnect()
+            setState(AutoModeState.Error(ERROR_NO_NETWORK))
+            scheduleNetworkRetry()
+        }
     }
 
     /**
@@ -1742,6 +1971,11 @@ enum class AttemptOutcome {
             return
         }
 
+        val isNetworkChangeDrop = lastDropWasNetworkChange
+        val needsDeadTunnelTeardown = lastLossNeedsTeardown
+        lastDropWasNetworkChange = false
+        lastLossNeedsTeardown = false
+
         // OQ-6: the setting governs behaviour AFTER a drop.
         if (!autoReconnectEnabled()) {
             adapter.log("[AUTO] Auto-Reconnect is disabled; staying disconnected")
@@ -1749,22 +1983,20 @@ enum class AttemptOutcome {
             return
         }
 
-        // Recovery policy: bounded exponential backoff with jitter. The old
-        // rolling-window terminal (ERROR_RECONNECT_LIMIT) is deliberately
-        // replaced: a bad run of servers pauses and resumes, it no longer
-        // leaves Auto Mode permanently dead.
-        val plan = recoveryPolicy.recordFailure()
+        val plan = if (isNetworkChangeDrop) {
+            recoveryPolicy.recordSuccess()
+            AutoModeRecoveryPlan(
+                consecutiveFailures = 0,
+                delayMs = reconnectInitialDelayMs,
+                rotateAwayFromDropped = false,
+                paused = false,
+            )
+        } else {
+            recoveryPolicy.recordFailure()
+        }
 
-        // The configured reconnect allowance is tracked independently per protocol.
-        //
-        // `plan` above is a SESSION-wide backoff ladder: it bounds how hard the
-        // whole run retries, but it cannot answer "this one host has flapped
-        // three times, stop dialling it". That question needs a server/protocol
-        // counter, which is this one. Once a protocol spends its allowance it
-        // is filtered from that server's protocol list; other enabled protocols
-        // remain eligible. The log names the exact numbers for auditability.
         val droppedKey = droppedServer?.let { serverKey(it) }
-        val protocolKey = if (droppedKey != null && droppedProtocol != null) {
+        val protocolKey = if (!isNetworkChangeDrop && droppedKey != null && droppedProtocol != null) {
             "$droppedKey|${droppedProtocol.id}"
         } else null
         val perProtocolLimit = maxAttemptsPerServer().coerceAtLeast(1)
@@ -1773,9 +2005,6 @@ enum class AttemptOutcome {
         } else {
             synchronized(reconnectLock) {
                 val alreadyUsed = attemptsPerProtocol[protocolKey] ?: 0
-                // Count a retry only when its protocol is actually dialled below.
-                // A network outage or a competing manual connection during
-                // backoff must not consume the user's retry allowance.
                 (alreadyUsed + 1) to (alreadyUsed >= perProtocolLimit)
             }
         }
@@ -1784,7 +2013,11 @@ enum class AttemptOutcome {
 
         adapter.log(
             "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
-                (if (plan.paused) "pausing before recovery" else "reconnecting") +
+                (when {
+                    isNetworkChangeDrop -> "network changed, reconnecting on new uplink"
+                    plan.paused -> "pausing before recovery"
+                    else -> "reconnecting"
+                }) +
                 " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${plan.delayMs}ms" +
                 (if (protocolKey != null) ", ${droppedProtocol?.id} attempt $attemptsOnDropped/$perProtocolLimit" else "") +
                 ")",
@@ -1797,19 +2030,10 @@ enum class AttemptOutcome {
             )
         }
 
-        // A-5 (§3.5): the decision is final at this point — every check above
-        // has passed — so the state is published exactly once, together with the
-        // log that explains it. Publishing it before the checks made the UI show
-        // "disconnected" while the log still said a reconnect was being
-        // considered; publishing it after the decision log keeps the two in step
-        // and still guarantees one publication per drop.
         setState(AutoModeState.Disconnected)
 
-        // Let the native slot unwind before redialling. This belongs to the
-        // owned recoveryJob and is cancelled by stop()/disconnectNow().
         kotlinx.coroutines.delay(plan.delayMs)
 
-        // Re-validate everything that could have changed during the backoff.
         if (epoch != sessionEpoch.get()) {
             adapter.log("[AUTO] Recovery cancelled by user during backoff")
             return
@@ -1818,45 +2042,54 @@ enum class AttemptOutcome {
             adapter.log("[AUTO] Another run started during backoff; not stacking a reconnect")
             return
         }
-        if (!autoReconnectEnabled() || !isNetworkAvailable()) {
-            adapter.log("[AUTO] Recovery deferred: auto-reconnect disabled or network unavailable")
+        if (!autoReconnectEnabled()) {
+            adapter.log("[AUTO] Recovery cancelled: Auto-Reconnect disabled during backoff")
+            return
+        }
+        if (!isNetworkAvailable()) {
+            adapter.log("[AUTO] Recovery deferred: network unavailable")
+            setState(AutoModeState.Error(ERROR_NO_NETWORK))
             scheduleNetworkRetry()
             return
         }
 
-        val remaining = remainingCandidates
-        // Keep the dropped server first while its other enabled protocols
-        // still have reconnect allowance. Exhausted protocols are filtered
-        // individually in runAutoMode; skip the server only when none remain.
-        // Do not rotate away merely because the session-wide backoff advanced:
-        // this recovery cycle must continue through this server's enabled
-        // protocols in user priority order. A protocol is skipped only after
-        // its own configured reconnect allowance is consumed.
-        val rotateAway = false
-        val tail = remaining.filterNot { serverKey(it) == droppedKey }
-        // BLOCK v1.0.86 — an exhausted session must not become a dead end.
-        //
-        // When the tail is empty every candidate has already been visited this
-        // session, so the override below would name only the dropped server,
-        // fail once, and end in ERROR_NO_SERVER — a permanent stop the user
-        // never asked for. Clearing the tried-set starts a genuinely new cycle.
-        val exhausted = tail.isEmpty()
-        if (exhausted) {
-            adapter.log(
-                "[AUTO] Session candidates exhausted; starting a new cycle after reconnect",
-            )
+        if (needsDeadTunnelTeardown) {
+            adapter.log("[AUTO] Tearing down unresponsive tunnel before reconnecting")
+            withContext(NonCancellable) { adapter.disconnect() }
+            if (epoch != sessionEpoch.get() || !autoReconnectEnabled() || isConnectingToAnotherServer(droppedServer) || isRunning) {
+                return
+            }
+            if (!isNetworkAvailable()) {
+                setState(AutoModeState.Error(ERROR_NO_NETWORK))
+                scheduleNetworkRetry()
+                return
+            }
+        }
+
+        if (isNetworkChangeDrop) {
+            synchronized(reconnectLock) { attemptsPerProtocol.clear() }
             sessionTriedKeys.clear()
+            overrideServers = null
+            pendingReconnectServer = null
+        } else {
+            val remaining = remainingCandidates
+            val rotateAway = false
+            val tail = remaining.filterNot { serverKey(it) == droppedKey }
+            val exhausted = tail.isEmpty()
+            if (exhausted) {
+                adapter.log(
+                    "[AUTO] Session candidates exhausted; starting a new cycle after reconnect",
+                )
+                sessionTriedKeys.clear()
+            }
+            overrideServers = when {
+                exhausted -> null
+                droppedServer == null -> remaining
+                rotateAway -> tail + listOf(droppedServer)
+                else -> listOf(droppedServer) + tail
+            }
+            pendingReconnectServer = if (rotateAway) null else droppedServer
         }
-        overrideServers = when {
-            exhausted -> null
-            droppedServer == null -> remaining
-            rotateAway -> tail + listOf(droppedServer)
-            else -> listOf(droppedServer) + tail
-        }
-        // Even when the current candidate tail is exhausted and a fresh
-        // catalogue cycle is started, keep the dropped server as the first
-        // recovery target so its remaining enabled protocols get their turn.
-        pendingReconnectServer = if (rotateAway) null else droppedServer
         runOrigin = ConnectionOrigin.AUTO_RECONNECT
         detachSelfFromRecoverySlot()
         start()
@@ -2084,6 +2317,15 @@ enum class AttemptOutcome {
             // pending connectivity retry must not resurrect the tunnel later.
             networkRetryJob?.cancel()
             networkRetryJob = null
+            networkAvailableSignal = null
+            handoverCheckJob?.cancel()
+            handoverCheckJob = null
+            physicalLossJob?.cancel()
+            physicalLossJob = null
+            pendingHandoverLossMessage = null
+            pendingHandoverLossReason = null
+            lastDropWasNetworkChange = false
+            lastLossNeedsTeardown = false
             // Invalidate every in-flight recovery callback and clear its state.
             sessionEpoch.incrementAndGet()
             recoveryJob?.cancel()
@@ -2270,6 +2512,15 @@ enum class AttemptOutcome {
         // BLOCK v1.0.80: an explicit disconnect cancels a pending network retry.
         networkRetryJob?.cancel()
         networkRetryJob = null
+        networkAvailableSignal = null
+        handoverCheckJob?.cancel()
+        handoverCheckJob = null
+        physicalLossJob?.cancel()
+        physicalLossJob = null
+        pendingHandoverLossMessage = null
+        pendingHandoverLossReason = null
+        lastDropWasNetworkChange = false
+        lastLossNeedsTeardown = false
         // A deliberate disconnect invalidates any stale reconnect callback.
         sessionEpoch.incrementAndGet()
         recoveryJob?.cancel()
@@ -2610,10 +2861,19 @@ enum class AttemptOutcome {
         // Auto Connect" instead of degrading to MANUAL — but only after matching
         // the stored key against the live tunnel, so a stale record is inert.
         persistOrigin(runOrigin, serverKey(server))
+        handoverCheckJob?.cancel()
+        handoverCheckJob = null
+        physicalLossJob?.cancel()
+        physicalLossJob = null
+        pendingHandoverLossMessage = null
+        pendingHandoverLossReason = null
+        lastDropWasNetworkChange = false
+        lastLossNeedsTeardown = false
         connectedNetworkSnapshot = TrafficNetworkSnapshot.capture(
             networkType = { safeNetworkType() },
             wifiSsid = wifiSsidProvider,
         )
+        currentObservedNetworkType = connectedNetworkSnapshot?.networkType ?: NetworkType.UNKNOWN
         setState(
             AutoModeState.Connected(
                 hostname = server.hostname,
@@ -4091,8 +4351,13 @@ enum class AttemptOutcome {
                     adapter.log("[AUTO] A run started during the fresh-cycle delay; not stacking one")
                     return@launch
                 }
-                if (!autoReconnectEnabled() || !isNetworkAvailable()) {
-                    adapter.log("[AUTO] Fresh cycle deferred: auto-reconnect disabled or no network")
+                if (!autoReconnectEnabled()) {
+                    adapter.log("[AUTO] Fresh cycle cancelled: Auto-Reconnect disabled")
+                    return@launch
+                }
+                if (!isNetworkAvailable()) {
+                    adapter.log("[AUTO] Fresh cycle deferred: no network")
+                    setState(AutoModeState.Error(ERROR_NO_NETWORK))
                     scheduleNetworkRetry()
                     return@launch
                 }

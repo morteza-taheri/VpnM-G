@@ -223,6 +223,23 @@ class AndroidConnectionAdapter(
         }
 
         /**
+         * Ensure only one VPN service can run at a time by issuing background-safe
+         * teardown intents to the two stacks that are NOT [target].
+         */
+        private fun stopOtherStacks(target: AutoModeProtocol) {
+            if (!isSoftEtherProtocol(target)) {
+                startService(SoftEtherVpnService.ACTION_DISCONNECT, SoftEtherVpnService::class.java)
+            }
+            if (!isOpenVpnProtocol(target)) {
+                ProfileManager.setConntectedVpnProfileDisconnected(context)
+                startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
+            }
+            if (target != AutoModeProtocol.MS_SSTP) {
+                startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+            }
+        }
+
+        /**
          * FIX-2: the fire-and-forget teardown Auto Mode issues on its terminal give-up.
          *
          * The give-up happens because *this application's own* native operation never
@@ -894,6 +911,7 @@ class AndroidConnectionAdapter(
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
+        stopOtherStacks(if (useTcp) AutoModeProtocol.SOFTETHER_TCP else AutoModeProtocol.SOFTETHER_UDP)
         NotificationPolicy.enforceSingleActiveTunnelNotification(context, "SoftEther")
         val intent = Intent(context, SoftEtherVpnService::class.java).apply {
             action = SoftEtherVpnService.ACTION_CONNECT
@@ -960,6 +978,7 @@ class AndroidConnectionAdapter(
             profile.mDNS2 = resolveSecondaryDns()
             vn.unlimit.vpngate.utils.OpenVpnSettings.applyToProfile(dataUtil, profile, useUdp)
             ProfileManager.setTemporaryProfile(context, profile)
+            stopOtherStacks(if (useUdp) AutoModeProtocol.OPENVPN_UDP else AutoModeProtocol.OPENVPN_TCP)
             NotificationPolicy.enforceSingleActiveTunnelNotification(context, "OpenVPN")
             VPNLaunchHelper.startOpenVpn(profile, context, null, true)
             dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
@@ -998,6 +1017,7 @@ class AndroidConnectionAdapter(
         SstpVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
+        stopOtherStacks(AutoModeProtocol.MS_SSTP)
         NotificationPolicy.enforceSingleActiveTunnelNotification(context, "SSTP")
         val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT)
         startForegroundCompatible(intent, SstpVpnService::class.java)
