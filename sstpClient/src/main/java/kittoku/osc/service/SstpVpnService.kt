@@ -52,6 +52,7 @@ import kotlinx.coroutines.runBlocking
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 
 
 /** Public contract for every caller that starts or stops the SSTP service. */
@@ -89,11 +90,8 @@ class SstpVpnService : VpnService() {
     private var currentConnectedIp = ""
     @Volatile
     private var connectedSinceMs = 0L
-    private var totalInBytes = 0L
-    private var totalOutBytes = 0L
-    private var lastPublishedInBytes = 0L
-    private var lastPublishedOutBytes = 0L
-    private var lastPublishedAtMs = 0L
+    private var trafficPrefs: SharedPreferences? = null
+    private val trafficAccumulator = TrafficAccumulator(STATS_INTERVAL_MS)
 
     private var jobReconnect: Job? = null
 
@@ -115,10 +113,14 @@ class SstpVpnService : VpnService() {
         }
 
         var notificationTargetActivity: Class<*>? = null
+        @Volatile
         var currentTrafficSnapshot: SstpTrafficSnapshot = SstpTrafficSnapshot.EMPTY
             private set
+        @Volatile
         var lastTrafficSnapshot: SstpTrafficSnapshot = SstpTrafficSnapshot.EMPTY
             private set
+        @Volatile
+        private var activeInstance: SstpVpnService? = null
         var mDisplaySpeed: Boolean = true
         var mShowDisconnectNotifications: Boolean = false
 
@@ -141,7 +143,7 @@ class SstpVpnService : VpnService() {
             manager.cancel(NOTIFICATION_CRITICAL_ID)
         }
 
-        private val trafficListeners = mutableListOf<TrafficListener>()
+        private val trafficListeners = CopyOnWriteArrayList<TrafficListener>()
         private val mainHandler = Handler(Looper.getMainLooper())
 
         fun addTrafficListener(listener: TrafficListener) {
@@ -177,13 +179,17 @@ class SstpVpnService : VpnService() {
         }
 
         fun clearPersistedTraffic(context: Context) {
-            context.applicationContext.getSharedPreferences(
+            activeInstance?.trafficAccumulator?.discardPendingPersist()
+            val prefs = context.applicationContext.getSharedPreferences(
                 context.packageName + TRAFFIC_PREFS_SUFFIX,
                 Context.MODE_PRIVATE
-            ).edit()
-                .putLong(DOWNLOADED_DATA_KEY, 0L)
-                .putLong(UPLOADED_DATA_KEY, 0L)
-                .apply()
+            )
+            synchronized(prefs) {
+                prefs.edit()
+                    .putLong(DOWNLOADED_DATA_KEY, 0L)
+                    .putLong(UPLOADED_DATA_KEY, 0L)
+                    .apply()
+            }
         }
 
         private fun notifyTrafficListeners(snapshot: SstpTrafficSnapshot) {
@@ -304,9 +310,11 @@ class SstpVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         isServiceActive = true
+        activeInstance = this
         notificationManager = NotificationManagerCompat.from(this)
 
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        trafficPrefs = getTrafficPrefs()
 
         listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == OscPrefKey.ROOT_STATE.name) {
@@ -396,6 +404,7 @@ class SstpVpnService : VpnService() {
                 setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
                 currentConnectedIp = ""
                 connectedSinceMs = 0L
+                flushPersistedTraffic()
                 notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
 
                 close()
@@ -741,6 +750,10 @@ class SstpVpnService : VpnService() {
     override fun onDestroy() {
         isServiceActive = false
         isSessionActive = false
+        flushPersistedTraffic()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         logWriter?.write("Terminate VPN connection")
         logWriter?.close()
         logWriter = null
@@ -768,55 +781,39 @@ class SstpVpnService : VpnService() {
         super.onDestroy()
     }
 
-    @Synchronized
     internal fun recordTraffic(inDeltaBytes: Long = 0L, outDeltaBytes: Long = 0L) {
         if (inDeltaBytes <= 0L && outDeltaBytes <= 0L) return
 
-        val now = System.currentTimeMillis()
-        if (lastPublishedAtMs == 0L) {
-            lastPublishedAtMs = now
+        val publish = trafficAccumulator.record(
+            inDeltaBytes = inDeltaBytes,
+            outDeltaBytes = outDeltaBytes,
+            nowMs = System.currentTimeMillis(),
+        ) ?: return
+
+        if (publish.persistInDelta > 0L || publish.persistOutDelta > 0L) {
+            accumulatePersistedTraffic(publish.persistInDelta, publish.persistOutDelta)
         }
-
-        totalInBytes += inDeltaBytes
-        totalOutBytes += outDeltaBytes
-        accumulatePersistedTraffic(inDeltaBytes, outDeltaBytes)
-
-        if (currentTrafficSnapshot == SstpTrafficSnapshot.EMPTY || now - lastPublishedAtMs >= STATS_INTERVAL_MS) {
-            publishTrafficSnapshot(now)
-        }
-    }
-
-    @Synchronized
-    private fun resetTrafficTracking() {
-        totalInBytes = 0L
-        totalOutBytes = 0L
-        lastPublishedInBytes = 0L
-        lastPublishedOutBytes = 0L
-        lastPublishedAtMs = 0L
-        lastTrafficSnapshot = SstpTrafficSnapshot.EMPTY
-        notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
-    }
-
-    @Synchronized
-    private fun publishTrafficSnapshot(now: Long = System.currentTimeMillis()) {
-        val interval = (now - lastPublishedAtMs).coerceAtLeast(1L)
-        val snapshot = SstpTrafficSnapshot(
-            inBytes = totalInBytes,
-            outBytes = totalOutBytes,
-            diffInBytes = (totalInBytes - lastPublishedInBytes).coerceAtLeast(0L),
-            diffOutBytes = (totalOutBytes - lastPublishedOutBytes).coerceAtLeast(0L),
-            intervalMs = interval,
-            timestampMs = now
-        )
-
-        lastPublishedInBytes = totalInBytes
-        lastPublishedOutBytes = totalOutBytes
-        lastPublishedAtMs = now
-        notifyTrafficListeners(snapshot)
+        notifyTrafficListeners(publish.snapshot)
 
         if (isServiceActive && controller != null && mDisplaySpeed && currentConnectedIp.isNotEmpty()) {
-            updateForegroundNotification()
+            mainHandler.post { updateForegroundNotification() }
         }
+    }
+
+    private fun flushPersistedTraffic() {
+        val (inDelta, outDelta) = trafficAccumulator.drainPendingPersist()
+        if (inDelta > 0L || outDelta > 0L) {
+            accumulatePersistedTraffic(inDelta, outDelta)
+        }
+    }
+
+    private fun resetTrafficTracking() {
+        val (inDelta, outDelta) = trafficAccumulator.reset()
+        if (inDelta > 0L || outDelta > 0L) {
+            accumulatePersistedTraffic(inDelta, outDelta)
+        }
+        lastTrafficSnapshot = SstpTrafficSnapshot.EMPTY
+        notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
     }
 
     private fun formatTrafficSnapshot(snapshot: SstpTrafficSnapshot): String {
@@ -857,10 +854,10 @@ class SstpVpnService : VpnService() {
     }
 
     private fun getTrafficPrefs(): SharedPreferences {
-        return applicationContext.getSharedPreferences(
+        return trafficPrefs ?: applicationContext.getSharedPreferences(
             applicationContext.packageName + TRAFFIC_PREFS_SUFFIX,
             Context.MODE_PRIVATE
-        )
+        ).also { trafficPrefs = it }
     }
 
     private fun humanReadableByteCount(bytes: Long, speed: Boolean): String {

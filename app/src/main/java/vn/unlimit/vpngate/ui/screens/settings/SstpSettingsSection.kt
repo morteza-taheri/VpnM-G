@@ -96,8 +96,8 @@ private val SSTP_PRESETS = listOf(
     SstpNetworkPreset(
         id = "wifi",
         labelRes = R.string.setting_sstp_preset_wifi,
-        mtu = 1500,
-        mru = 1500,
+        mtu = 1400,
+        mru = 1400,
         tcpNoDelay = true,
         connectTimeoutSec = 10,
         echoIntervalSec = 20,

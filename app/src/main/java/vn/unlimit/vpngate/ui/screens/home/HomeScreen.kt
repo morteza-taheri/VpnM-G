@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -44,9 +46,12 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -62,8 +67,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -80,7 +84,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -378,21 +385,21 @@ fun HomeScreen(
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
-                        Column {
-                            if (searchState.isSearching) {
-                                val focusRequester = remember { FocusRequester() }
-                                val focusManager = LocalFocusManager.current
-                                LaunchedEffect(Unit) {
-                                    focusRequester.requestFocus()
-                                }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.background,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.statusBarsPadding()) {
+                                if (searchState.isSearching) {
+                                    val focusRequester = remember { FocusRequester() }
+                                    val focusManager = LocalFocusManager.current
+                                    LaunchedEffect(Unit) {
+                                        focusRequester.requestFocus()
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -401,7 +408,8 @@ fun HomeScreen(
                                             onValueChange = { search(it) },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .focusRequester(focusRequester),
+                                                .focusRequester(focusRequester)
+                                                .testTag("server_list_search_input"),
                                             shape = RoundedCornerShape(18.dp),
                                             placeholder = {
                                                 Text(
@@ -417,6 +425,7 @@ fun HomeScreen(
                                                         searchState.closeSearch()
                                                         refreshView()
                                                     },
+                                                    modifier = Modifier.size(48.dp),
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -449,7 +458,7 @@ fun HomeScreen(
                                                                 searchState.clearQuery()
                                                                 refreshView()
                                                             },
-                                                            modifier = Modifier.size(36.dp),
+                                                            modifier = Modifier.size(48.dp),
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Filled.Close,
@@ -473,185 +482,260 @@ fun HomeScreen(
                                             singleLine = true,
                                         )
                                     }
-                                }
-                            } else {
-                                TopAppBar(
-                                    title = {
-                                        Text(
-                                            text = stringResource(R.string.home),
-                                            style = if (metrics.isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    actions = {
-                                        val actionBtnSize = if (metrics.isCompactWidth) 38.dp else 46.dp
-                                        IconButton(
-                                            onClick = { connectionListViewModel.getAPIData(isUserInitiated = true) },
-                                            enabled = !isLoading,
-                                            modifier = Modifier.size(actionBtnSize),
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = metrics.screenPaddingHorizontal,
+                                                end = 8.dp,
+                                                top = 8.dp,
+                                                bottom = 4.dp,
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.weight(1f),
                                         ) {
-                                            if (isLoading) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(19.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
-                                            } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
                                                 Icon(
-                                                    Icons.Filled.Refresh,
-                                                    contentDescription = stringResource(R.string.refresh),
+                                                    imageVector = Icons.Rounded.Dns,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(19.dp),
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(R.string.home),
+                                                    style = if (metrics.isCompactWidth) {
+                                                        MaterialTheme.typography.titleMedium
+                                                    } else {
+                                                        MaterialTheme.typography.titleLarge
+                                                    }.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.server_list_header_subtitle),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
-                                        IconButton(
-                                            onClick = { searchState.openSearch() },
-                                            modifier = Modifier.size(actionBtnSize),
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(0.dp),
                                         ) {
-                                            Icon(
-                                                Icons.Filled.Search,
-                                                contentDescription = stringResource(R.string.search),
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { showSortSheet = true },
-                                            modifier = Modifier.size(actionBtnSize),
-                                        ) {
-                                            Box {
-                                                Icon(
-                                                    Icons.Filled.Sort,
-                                                    contentDescription = stringResource(R.string.sort),
-                                                    tint = if (sortProperty.isNotEmpty()) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    },
-                                                )
-                                                if (sortProperty.isNotEmpty()) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(7.dp)
-                                                            .align(Alignment.TopEnd)
-                                                            .clip(CircleShape)
-                                                            .background(MaterialTheme.colorScheme.primary),
+                                            IconButton(
+                                                onClick = { connectionListViewModel.getAPIData(isUserInitiated = true) },
+                                                enabled = !isLoading,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("server_list_refresh_button"),
+                                            ) {
+                                                if (isLoading) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(19.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        Icons.Filled.Refresh,
+                                                        contentDescription = stringResource(R.string.refresh),
+                                                        modifier = Modifier.size(22.dp),
                                                     )
                                                 }
                                             }
-                                        }
-                                        IconButton(
-                                            onClick = { showFilterSheet = true },
-                                            modifier = Modifier.size(actionBtnSize),
-                                        ) {
-                                            Box {
+                                            IconButton(
+                                                onClick = { searchState.openSearch() },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("server_list_search_button"),
+                                            ) {
                                                 Icon(
-                                                    Icons.Filled.FilterList,
-                                                    contentDescription = stringResource(R.string.filter),
-                                                    tint = if (activeFilterCount > 0) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    },
+                                                    Icons.Filled.Search,
+                                                    contentDescription = stringResource(R.string.search),
+                                                    modifier = Modifier.size(22.dp),
                                                 )
-                                                if (activeFilterCount > 0) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(15.dp)
-                                                            .align(Alignment.TopEnd)
-                                                            .clip(CircleShape)
-                                                            .background(MaterialTheme.colorScheme.primary),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = activeFilterCount.toString(),
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontSize = 9.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                            ),
-                                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            }
+                                            IconButton(
+                                                onClick = { showSortSheet = true },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("server_list_sort_button"),
+                                            ) {
+                                                Box {
+                                                    Icon(
+                                                        Icons.AutoMirrored.Filled.Sort,
+                                                        contentDescription = stringResource(R.string.sort),
+                                                        modifier = Modifier.size(22.dp),
+                                                        tint = if (sortProperty.isNotEmpty()) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                    )
+                                                    if (sortProperty.isNotEmpty()) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(7.dp)
+                                                                .align(Alignment.TopEnd)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.primary),
                                                         )
                                                     }
                                                 }
                                             }
+                                            IconButton(
+                                                onClick = { showFilterSheet = true },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("server_list_filter_button"),
+                                            ) {
+                                                Box {
+                                                    Icon(
+                                                        Icons.Filled.FilterList,
+                                                        contentDescription = stringResource(R.string.filter),
+                                                        modifier = Modifier.size(22.dp),
+                                                        tint = if (activeFilterCount > 0) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                    )
+                                                    if (activeFilterCount > 0) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(15.dp)
+                                                                .align(Alignment.TopEnd)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.primary),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = activeFilterCount.toString(),
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontSize = 9.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                ),
+                                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
-                                    },
-                                    colors = TopAppBarDefaults.topAppBarColors(
-                                        containerColor = MaterialTheme.colorScheme.background,
-                                    ),
-                                )
-                                val updatedFormatted = if (lastUpdatedTime > 0L) {
-                                    DateTimeFormatterUtil.formatLastUpdated(lastUpdatedTime)
-                                } else ""
-                                val subtitleText = when {
-                                    isLoading && discoveryStage.isNotBlank() -> discoveryStage
-                                    updatedFormatted.isNotEmpty() ->
-                                        stringResource(R.string.server_list_last_updated, updatedFormatted)
-                                    else -> stringResource(R.string.server_list_never_updated)
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 2.dp)
-                                        .padding(bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = subtitleText,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                                    }
 
-                            // Compact active sort / filter strip
-                            val hasActiveChips = sortProperty.isNotEmpty() || activeFilterCount > 0
-                            AnimatedVisibility(visible = hasActiveChips) {
-                                ActiveControlsStrip(
-                                    sortProperty = sortProperty,
-                                    sortType = sortType,
-                                    filter = activeFilter,
+                                    val updatedFormatted = if (lastUpdatedTime > 0L) {
+                                        DateTimeFormatterUtil.formatLastUpdated(lastUpdatedTime)
+                                    } else ""
+                                    val subtitleText = when {
+                                        isLoading && discoveryStage.isNotBlank() -> discoveryStage
+                                        updatedFormatted.isNotEmpty() ->
+                                            stringResource(R.string.server_list_last_updated, updatedFormatted)
+                                        else -> stringResource(R.string.server_list_never_updated)
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(0.5.dp, ExtendedTheme.cardBorder.copy(alpha = 0.65f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = metrics.screenPaddingHorizontal)
+                                            .padding(bottom = 8.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                text = subtitleText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Quick protocol & favourites filter pills
+                                ServerListQuickFilterStrip(
+                                    activeFilter = activeFilter,
                                     supportsL2tp = supportsL2tp,
-                                    onOpenSort = { showSortSheet = true },
-                                    onClearSort = {
-                                        sortProperty = ""
-                                        sortType = VPNGateConnectionList.ORDER.ASC
-                                        dataUtil.setStringSetting(SORT_PROPERTY_KEY, "")
-                                        dataUtil.setIntSetting(SORT_TYPE_KEY, VPNGateConnectionList.ORDER.ASC)
-                                        refreshView()
-                                    },
-                                    onOpenFilter = { showFilterSheet = true },
-                                    onUpdateFilter = { updated ->
-                                        val clean = if (countActiveFilters(updated, supportsL2tp) == 0) null else updated
-                                        activeFilter = clean
-                                        connectionListViewModel.vpnGateConnectionList.value?.filter = clean
-                                        refreshView()
-                                    },
-                                    onClearAll = {
-                                        sortProperty = ""
-                                        sortType = VPNGateConnectionList.ORDER.ASC
-                                        dataUtil.setStringSetting(SORT_PROPERTY_KEY, "")
-                                        dataUtil.setIntSetting(SORT_TYPE_KEY, VPNGateConnectionList.ORDER.ASC)
-                                        activeFilter = null
-                                        connectionListViewModel.vpnGateConnectionList.value?.filter = null
+                                    onSelectFilter = { nextFilter ->
+                                        activeFilter = nextFilter
+                                        connectionListViewModel.vpnGateConnectionList.value?.filter = nextFilter
                                         refreshView()
                                     },
                                 )
-                            }
 
-                            HorizontalDivider(
-                                thickness = 0.75.dp,
-                                color = ExtendedTheme.cardBorder.copy(alpha = 0.65f),
-                            )
+                                // Compact active sort / filter strip
+                                val hasActiveChips = sortProperty.isNotEmpty() || activeFilterCount > 0
+                                AnimatedVisibility(visible = hasActiveChips) {
+                                    ActiveControlsStrip(
+                                        sortProperty = sortProperty,
+                                        sortType = sortType,
+                                        filter = activeFilter,
+                                        supportsL2tp = supportsL2tp,
+                                        onOpenSort = { showSortSheet = true },
+                                        onClearSort = {
+                                            sortProperty = ""
+                                            sortType = VPNGateConnectionList.ORDER.ASC
+                                            dataUtil.setStringSetting(SORT_PROPERTY_KEY, "")
+                                            dataUtil.setIntSetting(SORT_TYPE_KEY, VPNGateConnectionList.ORDER.ASC)
+                                            refreshView()
+                                        },
+                                        onOpenFilter = { showFilterSheet = true },
+                                        onUpdateFilter = { updated ->
+                                            val clean = if (countActiveFilters(updated, supportsL2tp) == 0) null else updated
+                                            activeFilter = clean
+                                            connectionListViewModel.vpnGateConnectionList.value?.filter = clean
+                                            refreshView()
+                                        },
+                                        onClearAll = {
+                                            sortProperty = ""
+                                            sortType = VPNGateConnectionList.ORDER.ASC
+                                            dataUtil.setStringSetting(SORT_PROPERTY_KEY, "")
+                                            dataUtil.setIntSetting(SORT_TYPE_KEY, VPNGateConnectionList.ORDER.ASC)
+                                            activeFilter = null
+                                            connectionListViewModel.vpnGateConnectionList.value?.filter = null
+                                            refreshView()
+                                        },
+                                    )
+                                }
+
+                                HorizontalDivider(
+                                    thickness = 0.75.dp,
+                                    color = ExtendedTheme.cardBorder.copy(alpha = 0.65f),
+                                )
+                            }
                         }
                     },
                     floatingActionButton = {
@@ -986,72 +1070,146 @@ fun HomeScreen(
                                     }
                                 }
                                 item(key = "server_list_header") {
-                                    Row(
+                                    val openVpnCapableCount = remember(serverItems) {
+                                        serverItems.count { it.tcpPort > 0 || it.udpPort > 0 || !it.openVpnConfigData.isNullOrBlank() }
+                                    }
+                                    val openVpnReadyCount = remember(serverItems, profileRows) {
+                                        serverItems.count { conn ->
+                                            val rowReady = conn.hostName?.trim()?.lowercase()
+                                                ?.let { profileRows[it]?.status == OpenVpnProfileStatus.DOWNLOADED }
+                                                ?: false
+                                            !conn.openVpnConfigData.isNullOrBlank() || rowReady
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                            .padding(vertical = 2.dp),
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.server_list_count, serverItems.size),
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontFeatureSettings = "tnum",
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            if (activeFilter != null && baseItems.isNotEmpty() &&
-                                                serverItems.size != baseItems.size
-                                            ) {
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string.server_list_filtered,
-                                                        serverItems.size,
-                                                        baseItems.size,
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                                                            Color.Transparent,
+                                                        ),
                                                     ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary,
                                                 )
-                                            }
-                                        }
-                                        FilledTonalButton(
-                                            onClick = {
-                                                if (profileBatch.running) {
-                                                    connectionListViewModel.cancelOpenVpnProfileBatch()
-                                                } else {
-                                                    val stored = connectionListViewModel.vpnGateConnectionList.value
-                                                    val allConnections = stored?.let { list ->
-                                                        (0 until list.size()).mapNotNull { index -> list.get(index) }
-                                                    }.orEmpty()
-                                                    connectionListViewModel.updateAllOpenVpnProfiles(allConnections)
-                                                }
-                                            },
-                                            enabled = profileBatch.running || !isLoading,
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
-                                            if (!profileBatch.running) {
-                                                Icon(
-                                                    Icons.Filled.CloudDownload,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                androidx.compose.foundation.layout.Spacer(
-                                                    modifier = Modifier.size(6.dp),
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.server_list_count, serverItems.size),
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontFeatureSettings = "tnum",
+                                                            fontWeight = FontWeight.Bold,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    if (activeFilter != null && baseItems.isNotEmpty() &&
+                                                        serverItems.size != baseItems.size
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(
+                                                                R.string.server_list_filtered,
+                                                                serverItems.size,
+                                                                baseItems.size,
+                                                            ),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                }
+                                                if (openVpnCapableCount > 0) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = ExtendedTheme.autoConnected.copy(alpha = 0.14f),
+                                                        border = BorderStroke(0.6.dp, ExtendedTheme.autoConnected.copy(alpha = 0.35f)),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.VpnKey,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(13.dp),
+                                                                tint = ExtendedTheme.autoConnected,
+                                                            )
+                                                            Text(
+                                                                text = stringResource(
+                                                                    R.string.server_list_ovpn_ready_count,
+                                                                    openVpnReadyCount,
+                                                                    openVpnCapableCount,
+                                                                ),
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    fontFeatureSettings = "tnum",
+                                                                ),
+                                                                color = ExtendedTheme.autoConnected,
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    if (profileBatch.running) {
+                                                        connectionListViewModel.cancelOpenVpnProfileBatch()
+                                                    } else {
+                                                        val stored = connectionListViewModel.vpnGateConnectionList.value
+                                                        val allConnections = stored?.let { list ->
+                                                            (0 until list.size()).mapNotNull { index -> list.get(index) }
+                                                        }.orEmpty()
+                                                        connectionListViewModel.updateAllOpenVpnProfiles(allConnections)
+                                                    }
+                                                },
+                                                enabled = profileBatch.running || !isLoading,
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("server_list_batch_ovpn_button"),
+                                            ) {
+                                                if (!profileBatch.running) {
+                                                    Icon(
+                                                        Icons.Filled.CloudDownload,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(17.dp),
+                                                    )
+                                                    Spacer(modifier = Modifier.size(7.dp))
+                                                }
+                                                Text(
+                                                    stringResource(
+                                                        if (profileBatch.running) {
+                                                            R.string.openvpn_profile_batch_cancel
+                                                        } else {
+                                                            R.string.openvpn_profile_batch_start
+                                                        },
+                                                    ),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            Text(
-                                                stringResource(
-                                                    if (profileBatch.running) {
-                                                        R.string.openvpn_profile_batch_cancel
-                                                    } else {
-                                                        R.string.openvpn_profile_batch_start
-                                                    },
-                                                ),
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
                                         }
                                     }
                                 }
@@ -1476,6 +1634,7 @@ private fun ActiveControlsStrip(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onClearAll),
             ) {
@@ -1492,6 +1651,191 @@ private fun ActiveControlsStrip(
 }
 
 @Composable
+private fun ServerListQuickFilterStrip(
+    activeFilter: VPNGateConnectionList.Filter?,
+    supportsL2tp: Boolean,
+    onSelectFilter: (VPNGateConnectionList.Filter?) -> Unit,
+) {
+    val isAll = activeFilter == null
+    val isFavOnly = activeFilter?.isFavouriteOnly == true
+    val isOpenVpnOnly = activeFilter != null &&
+        !activeFilter.isFavouriteOnly &&
+        activeFilter.isShowTCP &&
+        activeFilter.isShowUDP &&
+        !activeFilter.isShowSoftEther &&
+        !activeFilter.isShowSSTP &&
+        !activeFilter.isShowL2TP
+    val isSoftEtherOnly = activeFilter != null &&
+        !activeFilter.isFavouriteOnly &&
+        !activeFilter.isShowTCP &&
+        !activeFilter.isShowUDP &&
+        activeFilter.isShowSoftEther &&
+        !activeFilter.isShowSSTP &&
+        !activeFilter.isShowL2TP
+    val isSstpOnly = activeFilter != null &&
+        !activeFilter.isFavouriteOnly &&
+        !activeFilter.isShowTCP &&
+        !activeFilter.isShowUDP &&
+        !activeFilter.isShowSoftEther &&
+        activeFilter.isShowSSTP &&
+        !activeFilter.isShowL2TP
+
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item(key = "quick_all") {
+            QuickFilterPill(
+                label = stringResource(R.string.server_list_quick_all),
+                selected = isAll,
+                onClick = { onSelectFilter(null) },
+            )
+        }
+        item(key = "quick_fav") {
+            QuickFilterPill(
+                label = stringResource(R.string.server_list_quick_favourites),
+                selected = isFavOnly,
+                leadingIcon = Icons.Filled.Star,
+                onClick = {
+                    if (isFavOnly) {
+                        onSelectFilter(null)
+                    } else {
+                        onSelectFilter(
+                            VPNGateConnectionList.Filter().apply {
+                                isShowL2TP = supportsL2tp
+                                isFavouriteOnly = true
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        item(key = "quick_openvpn") {
+            QuickFilterPill(
+                label = stringResource(R.string.server_list_quick_openvpn),
+                selected = isOpenVpnOnly,
+                leadingIcon = Icons.Rounded.VpnKey,
+                onClick = {
+                    if (isOpenVpnOnly) {
+                        onSelectFilter(null)
+                    } else {
+                        onSelectFilter(
+                            VPNGateConnectionList.Filter().apply {
+                                isShowTCP = true
+                                isShowUDP = true
+                                isShowSoftEther = false
+                                isShowSSTP = false
+                                isShowL2TP = false
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        item(key = "quick_softether") {
+            QuickFilterPill(
+                label = stringResource(R.string.server_list_quick_softether),
+                selected = isSoftEtherOnly,
+                onClick = {
+                    if (isSoftEtherOnly) {
+                        onSelectFilter(null)
+                    } else {
+                        onSelectFilter(
+                            VPNGateConnectionList.Filter().apply {
+                                isShowTCP = false
+                                isShowUDP = false
+                                isShowSoftEther = true
+                                isShowSSTP = false
+                                isShowL2TP = false
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        item(key = "quick_sstp") {
+            QuickFilterPill(
+                label = stringResource(R.string.server_list_quick_sstp),
+                selected = isSstpOnly,
+                onClick = {
+                    if (isSstpOnly) {
+                        onSelectFilter(null)
+                    } else {
+                        onSelectFilter(
+                            VPNGateConnectionList.Filter().apply {
+                                isShowTCP = false
+                                isShowUDP = false
+                                isShowSoftEther = false
+                                isShowSSTP = true
+                                isShowL2TP = false
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickFilterPill(
+    label: String,
+    selected: Boolean,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        border = BorderStroke(
+            0.75.dp,
+            if (selected) MaterialTheme.colorScheme.primary else ExtendedTheme.cardBorder,
+        ),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun DismissibleControlChip(
     label: String,
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
@@ -1503,6 +1847,7 @@ private fun DismissibleControlChip(
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
         border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
     ) {
@@ -1531,6 +1876,7 @@ private fun DismissibleControlChip(
             )
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .size(20.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onRemove),

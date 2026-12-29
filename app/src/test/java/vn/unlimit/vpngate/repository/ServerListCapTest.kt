@@ -9,7 +9,7 @@ import vn.unlimit.vpngate.utils.DataUtil
 /**
  * BLOCK v1.0.86 — the operator-configurable server-list ceiling.
  *
- * The ceiling is 500 by default, lives in [10, 2000], and exactly half of it is
+ * The ceiling is 1500 by default, lives in [10, 5000], and exactly half of it is
  * the manual/import quota. [ServerListCap] is injected with a resolver so these
  * rules are testable without Android/SharedPreferences.
  */
@@ -22,15 +22,15 @@ class ServerListCapTest {
 
     @Test
     fun defaults_and_bounds_match_the_operator_decision() {
-        assertEquals(500, ServerListCap.DEFAULT)
+        assertEquals(1500, ServerListCap.DEFAULT)
         assertEquals(10, ServerListCap.MIN)
-        assertEquals(2000, ServerListCap.MAX)
-        assertEquals(500, DataUtil.DEFAULT_SERVER_LIST_CAP)
+        assertEquals(5000, ServerListCap.MAX)
+        assertEquals(1500, DataUtil.DEFAULT_SERVER_LIST_CAP)
         assertEquals(10, DataUtil.MIN_SERVER_LIST_CAP)
-        assertEquals(2000, DataUtil.MAX_SERVER_LIST_CAP)
+        assertEquals(5000, DataUtil.MAX_SERVER_LIST_CAP)
         // No Android instance in a JVM test -> the resolver falls back to DEFAULT.
-        assertEquals(500, ServerListCap.current())
-        assertEquals(250, ServerListCap.manualQuota())
+        assertEquals(1500, ServerListCap.current())
+        assertEquals(750, ServerListCap.manualQuota())
     }
 
     @Test
@@ -38,14 +38,14 @@ class ServerListCapTest {
         ServerListCap.resolver = { -5 }
         assertEquals(10, ServerListCap.current())
         ServerListCap.resolver = { 50_000 }
-        assertEquals(2000, ServerListCap.current())
+        assertEquals(5000, ServerListCap.current())
         ServerListCap.resolver = { 17 }
         assertEquals(17, ServerListCap.current())
     }
 
     @Test
     fun the_manual_import_quota_is_exactly_half() {
-        for (cap in listOf(10, 17, 100, 500, 500, 1000, 2000)) {
+        for (cap in listOf(10, 17, 100, 500, 1500, 3000, 5000)) {
             ServerListCap.resolver = { cap }
             assertEquals("manual quota for cap $cap", cap / 2, ServerListCap.manualQuota())
             // An odd capacity rounds the reserved share UP, so the manual

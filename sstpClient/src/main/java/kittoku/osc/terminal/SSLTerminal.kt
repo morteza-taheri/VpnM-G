@@ -8,6 +8,7 @@ import kittoku.osc.Result
 import kittoku.osc.SharedBridge
 import kittoku.osc.Where
 import kittoku.osc.extension.capacityAfterLimit
+import kittoku.osc.extension.compactIfNeeded
 import kittoku.osc.extension.slide
 import kittoku.osc.extension.toIntAsUByte
 import kittoku.osc.preference.OscPrefKey
@@ -211,8 +212,10 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         socket = Socket().also {
             val timeoutMs = connectTimeoutSec * 1000
             it.tcpNoDelay = doTcpNoDelay
-            runCatching { it.receiveBufferSize = 256 * 1024 }
-            runCatching { it.sendBufferSize = 256 * 1024 }
+            // Do not pin receiveBufferSize/sendBufferSize: on Linux/Android,
+            // calling setsockopt(SO_RCVBUF/SO_SNDBUF) disables kernel TCP
+            // autotuning (tcp_rmem/tcp_wmem) and caps throughput on high-RTT
+            // VPN links.
             // BLOCK v1.0.78: bounded connect, and a read timeout BEFORE the
             // handshake (the old code only set soTimeout after the SSTP HTTP
             // setup, so a peer that accepted the TCP connection and then went
@@ -229,8 +232,11 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             }
         }
 
-        inboundBuffer = ByteBuffer.allocate(maxOf(engine.session.packetBufferSize, 128 * 1024)).also { it.limit(0) }
-        outboundBuffer = ByteBuffer.allocate(maxOf(engine.session.packetBufferSize, 64 * 1024))
+        val packetBufSize = engine.session.packetBufferSize
+        inboundBuffer = ByteBuffer.allocate(maxOf(packetBufSize * 8, 256 * 1024)).also { it.limit(0) }
+        // Size outboundBuffer above 64 KB + 4-5 TLS record overheads so a full
+        // OutgoingManager batch wraps and writes in a single socket syscall.
+        outboundBuffer = ByteBuffer.allocate(maxOf(packetBufSize * 5, 96 * 1024))
 
         try {
             startSSLHandshake()
@@ -441,6 +447,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         var result: SSLEngineResult
         var unwrappedAny = false
         val appBufSize = engine.session.applicationBufferSize
+        val packetBufSize = engine.session.packetBufferSize
 
         while (true) {
             buffer.position(buffer.limit())
@@ -480,7 +487,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                         break
                     }
 
-                    inboundBuffer.slide()
+                    inboundBuffer.compactIfNeeded(packetBufSize)
 
                     try {
                         val readSize = socketInputStream.read(
@@ -536,7 +543,6 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 if (!buffer.hasRemaining()) {
                     if (outboundBuffer.position() > 0) {
                         socketOutputStream.write(outboundBuffer.array(), 0, outboundBuffer.position())
-                        socketOutputStream.flush()
                     }
 
                     break

@@ -25,6 +25,11 @@ internal val ByteBuffer.capacityAfterLimit: Int
 internal fun ByteBuffer.slide() {
     val pos = this.position()
     val remaining = this.remaining()
+    if (remaining == 0) {
+        this.position(0)
+        this.limit(0)
+        return
+    }
     if (pos == 0) {
         this.limit(remaining)
         return
@@ -36,4 +41,13 @@ internal fun ByteBuffer.slide() {
 
     this.position(0)
     this.limit(remaining)
+}
+
+internal fun ByteBuffer.compactIfNeeded(minTailCapacity: Int) {
+    if (!this.hasRemaining()) {
+        this.position(0)
+        this.limit(0)
+    } else if (this.position() > 0 && this.capacityAfterLimit < minTailCapacity) {
+        this.slide()
+    }
 }

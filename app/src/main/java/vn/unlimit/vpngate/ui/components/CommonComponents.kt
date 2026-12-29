@@ -75,21 +75,30 @@ fun MetricChip(
 
 /** Distinct, subtly tinted rounded badge for a supported VPN protocol. */
 @Composable
-fun ProtocolBadge(text: String, modifier: Modifier = Modifier) {
+fun ProtocolBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+) {
     val upper = text.uppercase()
     val containerColor: Color
     val contentColor: Color
     val borderColor: Color
     when {
+        upper.startsWith("OPENVPN") || upper.startsWith("OVPN") -> {
+            containerColor = ExtendedTheme.autoConnected.copy(alpha = 0.14f)
+            contentColor = ExtendedTheme.autoConnected
+            borderColor = ExtendedTheme.autoConnected.copy(alpha = 0.35f)
+        }
         upper.startsWith("SOFTETHER") -> {
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
         }
         upper.startsWith("SSTP") -> {
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.80f)
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-            borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
+            borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.32f)
         }
         upper.startsWith("UDP") -> {
             containerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
@@ -109,26 +118,69 @@ fun ProtocolBadge(text: String, modifier: Modifier = Modifier) {
     }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(8.dp),
         color = containerColor,
-        border = BorderStroke(0.5.dp, borderColor),
+        border = BorderStroke(0.6.dp, borderColor),
     ) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = contentColor,
-            maxLines = 1,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = contentColor,
+                )
+            }
+            Text(
+                text,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 object ProtocolBadges {
-    const val TCP = "TCP"
-    const val UDP = "UDP"
+    const val TCP = "OpenVPN TCP"
+    const val UDP = "OpenVPN UDP"
+    const val OPENVPN = "OpenVPN"
     const val L2TP = "L2TP"
     const val SSTP = "SSTP"
     const val SOFTETHER = "SoftEther"
+
+    /**
+     * Builds explicit, unambiguous protocol labels with ports where known so
+     * OpenVPN, SoftEther TCP/UDP, MS-SSTP, and L2TP are never confused.
+     */
+    fun forConnection(connection: vn.unlimit.vpngate.models.VPNGateConnection): List<String> =
+        buildList {
+            val hasOpenVpnTcp = connection.tcpPort > 0
+            val hasOpenVpnUdp = connection.udpPort > 0
+            if (hasOpenVpnTcp) add("OpenVPN TCP :${connection.tcpPort}")
+            if (hasOpenVpnUdp) add("OpenVPN UDP :${connection.udpPort}")
+            if (!hasOpenVpnTcp && !hasOpenVpnUdp && !connection.openVpnConfigData.isNullOrBlank()) {
+                add(OPENVPN)
+            }
+            if (connection.seTcpPort > 0) add("SoftEther TCP :${connection.seTcpPort}")
+            if (connection.seUdpPort > 0) {
+                add("SoftEther UDP :${connection.seUdpPort}")
+            } else if (connection.seUdpSupported) {
+                add("SoftEther UDP")
+            }
+            if (connection.isSSTPSupport()) {
+                val sstpPort = connection.sstpConnectPort
+                add(if (sstpPort > 0) "SSTP :$sstpPort" else SSTP)
+            }
+            if (connection.isL2TPSupport()) add(L2TP)
+        }
 }
 
 /** Centered full-screen loading state inside a soft icon halo. */

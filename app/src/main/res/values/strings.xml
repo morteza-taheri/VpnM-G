@@ -881,4 +881,21 @@
     <string name="setting_openvpn_guide_body">• Wi-Fi / fiber: MTU 1500 · MSSFix OFF · Buffers 512 KB · Fast I/O &amp; TCP NoDelay ON\n• Mobile data: MTU 1360 · MSSFix 1280 · Buffers 256 KB · Float &amp; Persist-TUN ON\n• Filtered / slow: MTU 1280 · MSSFix 1200 · UDP Fragment 1200 · Timeout 45 s</string>
     <string name="setting_openvpn_reset_defaults">Reset OpenVPN defaults</string>
     <string name="setting_openvpn_reset_done">OpenVPN settings reset to profile defaults.</string>
+
+    <!-- Redesigned Server Card & Server List -->
+    <string name="server_metric_speed_label">Speed</string>
+    <string name="server_metric_ping_label">Ping</string>
+    <string name="server_metric_sessions_label">Sessions</string>
+    <string name="server_metric_uptime_label">Uptime</string>
+    <string name="server_openvpn_ready_badge">OVPN Ready</string>
+    <string name="server_openvpn_downloadable_badge">OVPN Profile</string>
+    <string name="server_log_policy_label">Log: %1$s</string>
+    <string name="server_total_users_short">%1$d users</string>
+    <string name="server_list_header_subtitle">Tap a server to connect or hold for actions</string>
+    <string name="server_list_ovpn_ready_count">OpenVPN ready: %1$d / %2$d</string>
+    <string name="server_list_quick_all">All</string>
+    <string name="server_list_quick_favourites">Favourites</string>
+    <string name="server_list_quick_openvpn">OpenVPN</string>
+    <string name="server_list_quick_softether">SoftEther</string>
+    <string name="server_list_quick_sstp">SSTP</string>
 </resources>

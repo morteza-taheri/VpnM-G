@@ -67,6 +67,8 @@ private const val SSTP_ECHO_INTERVAL = 20_000L
 private const val PPP_ECHO_INTERVAL = 20_000L
 
 private const val INCOMING_BUFFER_MIN_BYTES = 128 * 1024
+private const val TRAFFIC_FLUSH_BYTES = 64 * 1024L
+private const val ECHO_CHECK_INTERVAL_MS = 1_000L
 
 internal class IncomingManager(internal val bridge: SharedBridge) {
     private val bufferSize = maxOf(bridge.sslTerminal!!.getApplicationBufferSize(), INCOMING_BUFFER_MIN_BYTES) + MAX_MRU + 8 // MAX_MRU + 8 for fragment
@@ -130,33 +132,57 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     internal fun launchJobMain() {
         jobMain = bridge.service.scope.launch(bridge.handler) {
             val buffer = ByteBuffer.allocate(bufferSize).also { it.limit(0) }
+            var pendingInBytes = 0L
+            var lastEchoCheckMs = System.nanoTime() / 1_000_000L
+            var sstpAliveTicked = false
+            var pppAliveTicked = false
 
-            sstpTimer.tick()
-            pppTimer.tick()
+            fun flushTraffic() {
+                if (pendingInBytes > 0L) {
+                    bridge.service.recordTraffic(inDeltaBytes = pendingInBytes)
+                    pendingInBytes = 0L
+                }
+            }
 
+            fun tickTimersIfNeeded(nowMs: Long) {
+                if (sstpAliveTicked) {
+                    sstpTimer.tick(nowMs)
+                    sstpAliveTicked = false
+                }
+                if (pppAliveTicked) {
+                    pppTimer.tick(nowMs)
+                    pppAliveTicked = false
+                }
+            }
+
+            sstpTimer.tick(lastEchoCheckMs)
+            pppTimer.tick(lastEchoCheckMs)
+
+            try {
             while (isActive) {
-                if (!sstpTimer.checkAlive()) {
-                    bridge.controlMailbox.send(
-                        ControlMessage(Where.SSTP_CONTROL, Result.ERR_TIMEOUT)
-                    )
-
-                    return@launch
-                }
-
-                if (!pppTimer.checkAlive()) {
-                    bridge.controlMailbox.send(
-                        ControlMessage(Where.PPP, Result.ERR_TIMEOUT)
-                    )
-
-                    return@launch
-                }
-
-
                 val size = getPacketSize(buffer)
                 when (size) {
                     in 4..bufferSize -> { }
 
                     -1 -> {
+                        val nowMs = System.nanoTime() / 1_000_000L
+                        tickTimersIfNeeded(nowMs)
+                        flushTraffic()
+                        if (nowMs - lastEchoCheckMs >= ECHO_CHECK_INTERVAL_MS) {
+                            lastEchoCheckMs = nowMs
+                            if (!sstpTimer.checkAlive(nowMs)) {
+                                bridge.controlMailbox.send(
+                                    ControlMessage(Where.SSTP_CONTROL, Result.ERR_TIMEOUT)
+                                )
+                                return@launch
+                            }
+                            if (!pppTimer.checkAlive(nowMs)) {
+                                bridge.controlMailbox.send(
+                                    ControlMessage(Where.PPP, Result.ERR_TIMEOUT)
+                                )
+                                return@launch
+                            }
+                        }
                         bridge.sslTerminal!!.receive(buffer)
                         continue
                     }
@@ -170,11 +196,29 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                 }
 
                 if (size > buffer.remaining()) {
+                    val nowMs = System.nanoTime() / 1_000_000L
+                    tickTimersIfNeeded(nowMs)
+                    flushTraffic()
+                    if (nowMs - lastEchoCheckMs >= ECHO_CHECK_INTERVAL_MS) {
+                        lastEchoCheckMs = nowMs
+                        if (!sstpTimer.checkAlive(nowMs)) {
+                            bridge.controlMailbox.send(
+                                ControlMessage(Where.SSTP_CONTROL, Result.ERR_TIMEOUT)
+                            )
+                            return@launch
+                        }
+                        if (!pppTimer.checkAlive(nowMs)) {
+                            bridge.controlMailbox.send(
+                                ControlMessage(Where.PPP, Result.ERR_TIMEOUT)
+                            )
+                            return@launch
+                        }
+                    }
                     bridge.sslTerminal!!.receive(buffer)
                     continue
                 }
 
-                sstpTimer.tick()
+                sstpAliveTicked = true
 
                 /*
                  * SEC-F13: confine every parser to the bytes this frame
@@ -206,19 +250,21 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                             return@launch
                         }
 
-                        pppTimer.tick()
+                        pppAliveTicked = true
 
                         val protocol = buffer.probeShort(6)
 
 
                         // DATA
                         if (protocol == PPP_PROTOCOL_IP) {
-                            processIPPacket(bridge.PPP_IPv4_ENABLED, size, buffer)
+                            pendingInBytes += processIPPacket(bridge.PPP_IPv4_ENABLED, size, buffer)
+                            if (pendingInBytes >= TRAFFIC_FLUSH_BYTES) flushTraffic()
                             continue
                         }
 
                         if (protocol == PPP_PROTOCOL_IPv6) {
-                            processIPPacket(bridge.PPP_IPv6_ENABLED, size, buffer)
+                            pendingInBytes += processIPPacket(bridge.PPP_IPv6_ENABLED, size, buffer)
+                            if (pendingInBytes >= TRAFFIC_FLUSH_BYTES) flushTraffic()
                             continue
                         }
                         
@@ -281,6 +327,9 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                         buffer.position(frameEnd)
                     }
                 }
+            }
+            } finally {
+                flushTraffic()
             }
         }
     }

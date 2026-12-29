@@ -1814,16 +1814,16 @@ fun SettingsScreen(
     }
 
     if (showServerListCapPicker) {
-        // BLOCK v1.0.86: default 300, range 10..2000. Half of whatever is
+        // Default 1500, range 10..5000. Half of whatever is
         // chosen becomes the manual/CSV import quota (ServerListCap.manualQuota).
-        val values = listOf(10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000)
+        val values = listOf(10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000)
         SingleChoiceDialog(
             title = stringResource(R.string.setting_server_list_cap_label),
             options = values.map {
                 context.getString(R.string.setting_server_list_cap_value, it)
             },
             selectedIndex = values.indexOf(serverListCap).let {
-                if (it < 0) values.indexOf(300) else it
+                if (it < 0) values.indexOf(DataUtil.DEFAULT_SERVER_LIST_CAP).coerceAtLeast(0) else it
             },
             onSelect = { index ->
                 serverListCap = values[index]

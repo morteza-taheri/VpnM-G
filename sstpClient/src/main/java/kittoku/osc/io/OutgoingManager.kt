@@ -48,24 +48,32 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
 
             while (isActive) {
                 mainBuffer.clear()
+                var batchOutBytes = 0L
 
                 val first = readyChannel.receive()
-                val loaded = try {
+                val firstLoaded = try {
                     load(first)
                 } finally {
                     freeChannel.trySend(first)
                 }
-                if (!loaded) continue
+                if (firstLoaded < 0) continue
+                batchOutBytes += firstLoaded
 
                 while (isActive && mainBuffer.remaining() >= minCapacity) {
                     val next = readyChannel.tryReceive().getOrNull() ?: break
-                    try {
+                    val nextLoaded = try {
                         load(next)
                     } finally {
                         freeChannel.trySend(next)
                     }
+                    if (nextLoaded > 0) {
+                        batchOutBytes += nextLoaded
+                    }
                 }
 
+                if (batchOutBytes > 0L) {
+                    bridge.service.recordTraffic(outDeltaBytes = batchOutBytes)
+                }
                 mainBuffer.flip()
                 bridge.sslTerminal!!.send(mainBuffer)
             }
@@ -76,25 +84,33 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
         jobRetrieve = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
                 val buffer = freeChannel.receive()
-                buffer.clear()
-                bridge.ipTerminal!!.readPacket(buffer)
+                val readSize = bridge.ipTerminal!!.readPacket(buffer)
+                if (readSize < 0) {
+                    freeChannel.trySend(buffer)
+                    break
+                }
+                if (readSize == 0) {
+                    freeChannel.trySend(buffer)
+                    continue
+                }
                 readyChannel.send(buffer)
             }
         }
     }
 
-    private suspend fun load(packet: ByteBuffer): Boolean { // true if data protocol is enabled
+    private suspend fun load(packet: ByteBuffer): Int { // payload size if loaded, or -1 if skipped
         val payloadSize = packet.remaining()
+        if (payloadSize < 4) return -1
         val header = packet.getInt(0)
         val protocol = when (header and IP_VERSION_MASK) {
             IPv4_VERSION_HEADER -> {
-                if (!bridge.PPP_IPv4_ENABLED) return false
+                if (!bridge.PPP_IPv4_ENABLED) return -1
 
                 PPP_PROTOCOL_IP
             }
 
             IPv6_VERSION_HEADER -> {
-                if (!bridge.PPP_IPv6_ENABLED) return false
+                if (!bridge.PPP_IPv6_ENABLED) return -1
 
                 PPP_PROTOCOL_IPv6
             }
@@ -102,18 +118,17 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
             else -> {
                 bridge.controlMailbox.send(ControlMessage(Where.OUTGOING, Result.ERR_UNKNOWN_TYPE))
 
-                return false
+                return -1
             }
         }
 
         mainBuffer.putShort(SSTP_PACKET_TYPE_DATA)
-        mainBuffer.putShort((packet.remaining() + PREFIX_SIZE).toShort())
+        mainBuffer.putShort((payloadSize + PREFIX_SIZE).toShort())
         mainBuffer.putShort(PPP_HDLC_HEADER)
         mainBuffer.putShort(protocol)
         mainBuffer.put(packet)
-        bridge.service.recordTraffic(outDeltaBytes = payloadSize.toLong())
 
-        return true
+        return payloadSize
     }
 
     internal fun cancel() {

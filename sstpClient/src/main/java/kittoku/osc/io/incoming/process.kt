@@ -296,7 +296,7 @@ internal suspend fun IncomingManager.processUnknownProtocol(protocol: Short, pac
     return true
 }
 
-internal fun IncomingManager.processIPPacket(isEnabledProtocol: Boolean, packetSize: Int, buffer: ByteBuffer) {
+internal fun IncomingManager.processIPPacket(isEnabledProtocol: Boolean, packetSize: Int, buffer: ByteBuffer): Int {
     // BLOCK v1.0.78: `packetSize - 8` was computed with no floor. A frame that
     // declared fewer than 8 bytes produced a negative length for writePacket().
     // The caller now refuses such a frame too; this guard keeps the extractor
@@ -305,15 +305,17 @@ internal fun IncomingManager.processIPPacket(isEnabledProtocol: Boolean, packetS
         // The caller already reported ERR_INVALID_PACKET_SIZE (and this function
         // is not suspend, so it cannot post to the mailbox itself). Nothing is
         // written and the frame is dropped.
-        return
+        return 0
     }
+    var writtenBytes = 0
     if (isEnabledProtocol) {
         val start = buffer.position() + 8
         val ipPacketSize = packetSize - 8
 
         bridge.ipTerminal!!.writePacket(start, ipPacketSize, buffer)
-        bridge.service.recordTraffic(inDeltaBytes = ipPacketSize.toLong())
+        writtenBytes = ipPacketSize
     }
 
     buffer.move(packetSize)
+    return writtenBytes
 }

@@ -810,4 +810,21 @@
     <string name="setting_openvpn_guide_body">• وای‌فای / فیبر: MTU 1500 · MSSFix خاموش · بافر ۵۱۲ کیلوبایت · Fast I/O و TCP NoDelay روشن\n• دیتای موبایل: MTU 1360 · MSSFix 1280 · بافر ۲۵۶ کیلوبایت · Float و Persist-TUN روشن\n• شبکه محدود یا کند: MTU 1280 · MSSFix 1200 · Fragment روی 1200 · مهلت ۴۵ ثانیه</string>
     <string name="setting_openvpn_reset_defaults">بازنشانی تنظیمات OpenVPN</string>
     <string name="setting_openvpn_reset_done">تنظیمات OpenVPN به پیش‌فرض پروفایل سرور بازگردانده شد.</string>
+
+    <!-- کارت سرور و لیست سرورهای بازطراحی‌شده -->
+    <string name="server_metric_speed_label">سرعت</string>
+    <string name="server_metric_ping_label">پینگ</string>
+    <string name="server_metric_sessions_label">نشست</string>
+    <string name="server_metric_uptime_label">آپتایم</string>
+    <string name="server_openvpn_ready_badge">پروفایل OVPN آماده</string>
+    <string name="server_openvpn_downloadable_badge">نیاز به دریافت OVPN</string>
+    <string name="server_log_policy_label">لاگ: %1$s</string>
+    <string name="server_total_users_short">%1$d کاربر</string>
+    <string name="server_list_header_subtitle">برای اتصال لمس کنید یا برای گزینه‌ها نگه دارید</string>
+    <string name="server_list_ovpn_ready_count">پروفایل OpenVPN آماده: %1$d از %2$d</string>
+    <string name="server_list_quick_all">همه</string>
+    <string name="server_list_quick_favourites">منتخب‌ها</string>
+    <string name="server_list_quick_openvpn">OpenVPN</string>
+    <string name="server_list_quick_softether">SoftEther</string>
+    <string name="server_list_quick_sstp">SSTP</string>
 </resources>

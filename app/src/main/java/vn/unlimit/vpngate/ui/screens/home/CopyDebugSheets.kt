@@ -103,13 +103,7 @@ fun CopySheet(
     val maxHeight = (metrics.heightDp * 0.85f).coerceIn(360f, 700f).dp
 
     val protocols = remember(connection) {
-        buildList {
-            if (connection.tcpPort > 0) add("TCP")
-            if (connection.udpPort > 0) add("UDP")
-            if (connection.isSSTPSupport == 1) add("SSTP")
-            if (connection.seTcpPort > 0 || connection.seUdpPort > 0 || connection.seUdpSupported) add("SoftEther")
-            if (connection.isL2TPSupport == 1) add("L2TP")
-        }
+        vn.unlimit.vpngate.ui.components.ProtocolBadges.forConnection(connection)
     }
 
     ModalBottomSheet(
@@ -208,25 +202,14 @@ fun CopySheet(
                     }
 
                     // Compact protocol chips & metrics
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        protocols.forEach { proto ->
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            ) {
-                                Text(
-                                    text = proto,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
-                                )
+                    if (protocols.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            protocols.forEach { proto ->
+                                vn.unlimit.vpngate.ui.components.ProtocolBadge(text = proto)
                             }
                         }
                     }

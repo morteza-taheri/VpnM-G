@@ -118,8 +118,8 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `server list cap defaults to 500 on a fresh install`() {
-        assertEquals(500, dataUtil().getServerListCap())
+    fun `server list cap defaults to 1500 on a fresh install`() {
+        assertEquals(1500, dataUtil().getServerListCap())
     }
 
     @Test

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,7 +30,11 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
@@ -48,7 +51,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.network.ReachabilityResult
+import vn.unlimit.vpngate.repository.OpenVpnProfileManager
 import vn.unlimit.vpngate.repository.OpenVpnProfileStatus
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
@@ -69,8 +75,13 @@ import vn.unlimit.vpngate.utils.DataUtil
 enum class ServerCardHighlight { CONNECTING, CONNECTED }
 
 /**
- * Modern server card with crisp hairline borders, state-aware accent ring,
- * bordered flag emblem, aligned tabular metrics, and protocol-tinted badges.
+ * Modern server card styled to match AutoModeScreen's atmospheric card design:
+ * - State-tinted header gradient when active/connecting
+ * - Flag + Country + ISO code + Hostname + Pinned/Status pills
+ * - Monospace IP + Score + Logging policy + Operator / Total Users metadata
+ * - 4-metric labeled strip (Speed, Ping, Sessions, Uptime with proper units)
+ * - Unambiguous protocol badges (`OpenVPN TCP :port`, `OpenVPN UDP :port`,
+ *   `SoftEther TCP :port`, `SoftEther UDP`, `SSTP :port`, `L2TP`) + OVPN profile state
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -101,10 +112,12 @@ fun ServerCard(
         MaterialTheme.colorScheme.error
     }
 
-    val cardColor = when {
-        highlight == ServerCardHighlight.CONNECTED -> extended.autoConnected.copy(alpha = 0.08f)
-        highlight == ServerCardHighlight.CONNECTING -> extended.autoConnecting.copy(alpha = 0.08f)
-        else -> MaterialTheme.colorScheme.surfaceContainer
+    val cardColor = MaterialTheme.colorScheme.surfaceContainer
+    val headerWash = when {
+        highlight == ServerCardHighlight.CONNECTED -> extended.autoConnected.copy(alpha = 0.12f)
+        highlight == ServerCardHighlight.CONNECTING -> extended.autoConnecting.copy(alpha = 0.12f)
+        pinned -> MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
+        else -> Color.Transparent
     }
     val cardBorder = when {
         activeAccent != null -> BorderStroke(1.5.dp, activeAccent.copy(alpha = 0.72f))
@@ -113,35 +126,56 @@ fun ServerCard(
     }
 
     val metrics = rememberWindowMetrics()
-    val flagSize = if (metrics.isCompactWidth) 34.dp else 40.dp
-    val hPad = if (metrics.isCompactWidth) 11.dp else 14.dp
-    val vPad = if (metrics.isCompactWidth) 10.dp else 13.dp
+    val flagSize = if (metrics.isCompactWidth) 38.dp else 42.dp
+    val hPad = if (metrics.isCompactWidth) 12.dp else 14.dp
+    val vPad = if (metrics.isCompactWidth) 11.dp else 13.dp
+
+    val protocolBadges = remember(connection) { ProtocolBadges.forConnection(connection) }
+    val supportsOpenVpn = remember(connection) { supportsOpenVpnProtocol(connection) }
+    val openVpnReady = remember(connection.openVpnConfigData, profileDownloadStatus) {
+        hasEmbeddedOpenVpnProfile(connection, profileDownloadStatus)
+    }
+    val openVpnDownloadable = remember(connection, openVpnReady) {
+        !openVpnReady && OpenVpnProfileManager.canDownloadOnDemand(connection)
+    }
+    val uptimeShort = remember(connection.uptime) { formatUpTimeShort(connection.uptime) }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(RoundedCornerShape(20.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
-            ),
-        shape = MaterialTheme.shapes.large,
+            )
+            .testTag("server_card"),
+        shape = RoundedCornerShape(20.dp),
         color = cardColor,
         border = cardBorder,
         shadowElevation = if (highlight != null) 2.dp else 0.dp,
     ) {
-        Column(modifier = Modifier.padding(horizontal = hPad, vertical = vPad)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(headerWash, Color.Transparent),
+                    ),
+                )
+                .padding(horizontal = hPad, vertical = vPad),
+        ) {
+            // ── Header Row: Flag + Country/ISO/Pin + Host + 48dp Actions ──
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FlagImage(
                     url = "$baseUrl/images/flags/${connection.countryShort?.uppercase() ?: ""}.png",
                     countryCode = connection.countryShort,
                     modifier = Modifier.size(flagSize),
-                    corner = if (metrics.isCompactWidth) 8.dp else 10.dp,
+                    corner = if (metrics.isCompactWidth) 9.dp else 11.dp,
                 )
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 12.dp, end = 6.dp),
+                        .padding(start = 11.dp, end = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Row(
@@ -149,17 +183,35 @@ fun ServerCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            connection.countryLong ?: "",
-                            style = MaterialTheme.typography.titleMedium,
+                            connection.countryLong?.takeIf { it.isNotBlank() }
+                                ?: connection.countryShort?.uppercase()
+                                ?: "",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        connection.countryShort?.trim()?.uppercase()?.takeIf { it.length == 2 }?.let { iso ->
+                            Surface(
+                                shape = RoundedCornerShape(5.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            ) {
+                                Text(
+                                    text = iso,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
                         if (pinned) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -191,7 +243,7 @@ fun ServerCard(
                     )
                 }
 
-                // Trailing quick actions (download .ovpn + favourite star)
+                // Trailing quick actions (strictly 48.dp interactive touch targets)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -200,30 +252,32 @@ fun ServerCard(
                         IconButton(
                             onClick = onDownloadOpenVpn,
                             enabled = profileDownloadStatus != OpenVpnProfileStatus.DOWNLOADING,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("server_card_download_ovpn_button"),
                         ) {
                             when (profileDownloadStatus) {
                                 OpenVpnProfileStatus.DOWNLOADING -> CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
                                 )
                                 OpenVpnProfileStatus.DOWNLOADED -> Icon(
                                     imageVector = Icons.Filled.CheckCircle,
                                     contentDescription = stringResource(R.string.openvpn_profile_downloaded),
                                     tint = extended.autoConnected,
-                                    modifier = Modifier.size(19.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 OpenVpnProfileStatus.FAILED -> Icon(
                                     imageVector = Icons.Filled.Refresh,
                                     contentDescription = stringResource(R.string.openvpn_profile_download_failed),
                                     tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(19.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 else -> Icon(
                                     imageVector = Icons.Filled.CloudDownload,
                                     contentDescription = stringResource(R.string.openvpn_profile_download),
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(19.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -232,7 +286,9 @@ fun ServerCard(
                         IconToggleButton(
                             checked = favourite,
                             onCheckedChange = { onToggleFavourite() },
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("server_card_favourite_button"),
                         ) {
                             Icon(
                                 imageVector = if (favourite) {
@@ -250,43 +306,79 @@ fun ServerCard(
                                 tint = if (favourite) {
                                     extended.starGold
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                 },
-                                modifier = Modifier.size(21.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
                 }
             }
 
-            // Secondary identity row: monospace IP, quality score, active/reachability badges
-            Spacer(modifier = Modifier.height(7.dp))
+            // ── Secondary identity & provenance row ──
+            Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    connection.ip ?: "",
-                    style = MonospaceStyle.copy(fontSize = if (metrics.isCompactWidth) 10.5.sp else 11.5.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "·",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-                Text(
-                    stringResource(R.string.score_short) + " " + connection.scoreAsString,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
                 highlight?.let {
                     ActiveServerBadge(it)
+                }
+                if (!connection.ip.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            connection.ip.orEmpty(),
+                            style = MonospaceStyle.copy(
+                                fontSize = if (metrics.isCompactWidth) 10.5.sp else 11.5.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.score_short) + " " + connection.scoreAsString,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                connection.logType?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }?.let { policy ->
+                    Text(
+                        "·",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                    Text(
+                        text = stringResource(R.string.server_log_policy_label, policy),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (connection.totalUser > 0) {
+                    Text(
+                        "·",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                    Text(
+                        text = stringResource(R.string.server_total_users_short, connection.totalUser),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
                 if (reachability != null) {
                     Row(
@@ -317,53 +409,214 @@ fun ServerCard(
                 }
             }
 
-            // Metrics strip (wraps gracefully on narrow screens or Persian/RTL)
-            FlowRow(
-                modifier = Modifier.padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            // ── Structured Metrics Strip (labeled speed, ping, sessions, uptime) ──
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(0.5.dp, extended.cardBorder.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                MetricChip(
-                    icon = Icons.Filled.Speed,
-                    text = connection.calculateSpeed + " " + stringResource(R.string.speed_unit),
-                    iconTint = extended.autoConnected,
-                )
-                MetricChip(
-                    icon = Icons.Filled.NetworkCheck,
-                    text = connection.pingAsString + " " + stringResource(R.string.ping_unit),
-                    iconTint = MaterialTheme.colorScheme.tertiary,
-                )
-                MetricChip(
-                    icon = Icons.Filled.Storage,
-                    text = connection.numVpnSessionAsString,
-                    iconTint = MaterialTheme.colorScheme.primary,
-                )
-                MetricChip(
-                    icon = Icons.Filled.Bolt,
-                    text = connection.getUpTimeShort(),
-                    iconTint = extended.autoConnecting,
+                if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ServerMetricItem(
+                                icon = Icons.Filled.Speed,
+                                label = stringResource(R.string.server_metric_speed_label),
+                                value = "${connection.calculateSpeed} ${stringResource(R.string.speed_unit)}",
+                                iconTint = extended.autoConnected,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ServerMetricItem(
+                                icon = Icons.Filled.NetworkCheck,
+                                label = stringResource(R.string.server_metric_ping_label),
+                                value = "${connection.pingAsString} ${stringResource(R.string.ping_unit)}",
+                                iconTint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ServerMetricItem(
+                                icon = Icons.Filled.Storage,
+                                label = stringResource(R.string.server_metric_sessions_label),
+                                value = connection.numVpnSessionAsString,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ServerMetricItem(
+                                icon = Icons.Filled.Bolt,
+                                label = stringResource(R.string.server_metric_uptime_label),
+                                value = uptimeShort,
+                                iconTint = extended.autoConnecting,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ServerMetricItem(
+                            icon = Icons.Filled.Speed,
+                            label = stringResource(R.string.server_metric_speed_label),
+                            value = "${connection.calculateSpeed} ${stringResource(R.string.speed_unit)}",
+                            iconTint = extended.autoConnected,
+                            modifier = Modifier.weight(1.25f),
+                        )
+                        ServerMetricItem(
+                            icon = Icons.Filled.NetworkCheck,
+                            label = stringResource(R.string.server_metric_ping_label),
+                            value = "${connection.pingAsString} ${stringResource(R.string.ping_unit)}",
+                            iconTint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.weight(0.9f),
+                        )
+                        ServerMetricItem(
+                            icon = Icons.Filled.Storage,
+                            label = stringResource(R.string.server_metric_sessions_label),
+                            value = connection.numVpnSessionAsString,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(0.8f),
+                        )
+                        ServerMetricItem(
+                            icon = Icons.Filled.Bolt,
+                            label = stringResource(R.string.server_metric_uptime_label),
+                            value = uptimeShort,
+                            iconTint = extended.autoConnecting,
+                            modifier = Modifier.weight(0.75f),
+                        )
+                    }
+                }
+            }
+
+            // ── Operator subtitle if present ──
+            connection.operator?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }?.let { op ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = op,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            // Protocol badges row
-            val badges = buildList {
-                if (connection.tcpPort > 0) add(ProtocolBadges.TCP)
-                if (connection.udpPort > 0) add(ProtocolBadges.UDP)
-                if (connection.seTcpPort > 0 || connection.seUdpPort > 0 || connection.seUdpSupported) {
-                    add(ProtocolBadges.SOFTETHER)
-                }
-                if (connection.isSSTPSupport()) add(ProtocolBadges.SSTP)
-                if (connection.isL2TPSupport()) add(ProtocolBadges.L2TP)
-            }
-            if (badges.isNotEmpty()) {
+            // ── Unambiguous Protocol Badges + OpenVPN Profile State ──
+            if (protocolBadges.isNotEmpty() || supportsOpenVpn) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = 8.dp, bottom = 7.dp),
+                    thickness = 0.5.dp,
+                    color = extended.cardBorder.copy(alpha = 0.6f),
+                )
                 FlowRow(
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    badges.forEach { ProtocolBadge(it) }
+                    protocolBadges.forEach { badge ->
+                        val isOpenVpn = badge.startsWith("OpenVPN", ignoreCase = true)
+                        ProtocolBadge(
+                            text = badge,
+                            leadingIcon = if (isOpenVpn) Icons.Rounded.VpnKey else null,
+                        )
+                    }
+                    if (supportsOpenVpn && (openVpnReady || openVpnDownloadable)) {
+                        OpenVpnProfileStatusPill(
+                            ready = openVpnReady,
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ServerMetricItem(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    iconTint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = iconTint,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun OpenVpnProfileStatusPill(ready: Boolean) {
+    val accent = if (ready) ExtendedTheme.autoConnected else MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(0.5.dp, accent.copy(alpha = 0.30f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = if (ready) Icons.Rounded.CheckCircle else Icons.Rounded.CloudDownload,
+                contentDescription = null,
+                modifier = Modifier.size(11.dp),
+                tint = accent,
+            )
+            Text(
+                text = stringResource(
+                    if (ready) R.string.server_openvpn_ready_badge else R.string.server_openvpn_downloadable_badge,
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = accent,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -511,12 +764,20 @@ fun FilterBadgeButton(
     }
 }
 
-private fun VPNGateConnection.getUpTimeShort(): String {
-    val seconds = uptime / 1000
+internal fun supportsOpenVpnProtocol(connection: VPNGateConnection): Boolean =
+    connection.tcpPort > 0 || connection.udpPort > 0 || !connection.openVpnConfigData.isNullOrBlank()
+
+internal fun hasEmbeddedOpenVpnProfile(
+    connection: VPNGateConnection,
+    status: OpenVpnProfileStatus,
+): Boolean = !connection.openVpnConfigData.isNullOrBlank() || status == OpenVpnProfileStatus.DOWNLOADED
+
+internal fun formatUpTimeShort(uptimeMs: Int): String {
+    val totalSeconds = (uptimeMs / 1000L).coerceAtLeast(0L)
     return when {
-        seconds < 60 -> uptime.toString()
-        seconds < 3600 -> (seconds / 60).toString() + "m"
-        seconds < 86400 -> (seconds / 3600).toString() + "h"
-        else -> (seconds / 86400).toString() + "d"
+        totalSeconds < 60L -> "${totalSeconds}s"
+        totalSeconds < 3600L -> "${totalSeconds / 60L}m"
+        totalSeconds < 86400L -> "${totalSeconds / 3600L}h"
+        else -> "${totalSeconds / 86400L}d"
     }
 }

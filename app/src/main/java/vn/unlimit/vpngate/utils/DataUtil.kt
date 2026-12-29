@@ -619,7 +619,7 @@ class DataUtil(context: Context?) {
     /**
      * BLOCK v1.0.86: the user-configurable server-list ceiling. Clamped at the
      * boundary so a corrupt preference can never make the retention cap 0 or
-     * 2 000 000. Default 500, range 10..2000.
+     * 2 000 000. Default 1500, range 10..5000.
      */
     fun getServerListCap(): Int =
         getIntSetting(SETTING_SERVER_LIST_CAP, DEFAULT_SERVER_LIST_CAP)
@@ -961,9 +961,9 @@ class DataUtil(context: Context?) {
     const val SETTING_SPLIT_ROUTING_BYPASS_CIDRS: String = "SETTING_SPLIT_ROUTING_BYPASS_CIDRS"
     const val SETTING_SPLIT_ROUTING_USE_IRAN_IPS: String = "SETTING_SPLIT_ROUTING_USE_IRAN_IPS"
     const val MAX_SPLIT_ROUTING_CIDRS: Int = 256
-    const val DEFAULT_SERVER_LIST_CAP: Int = 500
+    const val DEFAULT_SERVER_LIST_CAP: Int = 1500
     const val MIN_SERVER_LIST_CAP: Int = 10
-    const val MAX_SERVER_LIST_CAP: Int = 2000
+    const val MAX_SERVER_LIST_CAP: Int = 5000
         const val SETTING_NOTIFY_SPEED: String = "SETTING_NOTIFY_SPEED"
         const val SETTING_NOTIFY_DISCONNECT_ERRORS: String = "SETTING_NOTIFY_DISCONNECT_ERRORS"
         const val SETTING_NOTIFY_AUTO_MODE_PROGRESS: String = "SETTING_NOTIFY_AUTO_MODE_PROGRESS"
