@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.unlimit.vpngate.automode.AutoModeCandidate
+import vn.unlimit.vpngate.automode.AutoModeEngine
 import vn.unlimit.vpngate.automode.AutoModeProtocol
 import vn.unlimit.vpngate.automode.AutoModeState
 import vn.unlimit.vpngate.automode.ConnectionOrigin
@@ -402,6 +404,62 @@ class AutoModeDisplayStateTest {
                 ip = null,
                 hostname = "other.opengw.net",
             ),
+        )
+    }
+
+    @Test
+    fun `tryNextProtocolEnabled is true only while Connecting or Connected`() {
+        assertFalse(tryNextProtocolEnabled(AutoModeState.Disconnected))
+        assertFalse(tryNextProtocolEnabled(AutoModeState.Error("boom")))
+        assertTrue(tryNextProtocolEnabled(runConnecting))
+        assertTrue(tryNextProtocolEnabled(runConnected))
+        val external = combineAutoModeState(AutoModeState.Disconnected, VpnConnectionStatus.CONNECTED)
+        assertTrue(tryNextProtocolEnabled(external.display))
+    }
+
+    @Test
+    fun `external tunnel propagates country short and long names`() {
+        val out = combineAutoModeState(
+            AutoModeState.Disconnected,
+            VpnConnectionStatus.CONNECTED,
+            externalHost = "manual.example.net",
+            externalIp = "198.51.100.9",
+            externalProtocolId = "SSTP",
+            externalCountryShort = "JP",
+            externalCountryLong = "Japan",
+        )
+        val shown = out.display as AutoModeState.Connected
+        assertEquals("JP", shown.countryShort)
+        assertEquals("Japan", shown.countryLong)
+    }
+
+    @Test
+    fun `excluded countries filter removes only matching codes case-insensitively`() {
+        fun cand(host: String, code: String?) = AutoModeCandidate(
+            hostname = host,
+            ip = "10.0.0.1",
+            speed = 10_000_000L,
+            ping = 20,
+            sessions = 10,
+            score = 100,
+            sources = 1,
+            seTcpPort = 443,
+            seUdpPort = 0,
+            seUdpSupported = true,
+            openVpnTcpPort = 0,
+            openVpnUdpPort = 0,
+            l2tpSupported = false,
+            sstpSupported = false,
+            countryShort = code,
+        )
+        val list = listOf(cand("jp", "JP"), cand("us", "us"), cand("kr", "KR"), cand("blank", null))
+        assertEquals(
+            listOf("jp", "us", "kr", "blank"),
+            AutoModeEngine.filterCandidatesByExcludedCountries(list, emptySet()).map { it.hostname },
+        )
+        assertEquals(
+            listOf("jp", "blank"),
+            AutoModeEngine.filterCandidatesByExcludedCountries(list, setOf("us", " KR ")).map { it.hostname },
         )
     }
 }

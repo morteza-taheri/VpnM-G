@@ -21,12 +21,24 @@ private const val IPv4_VERSION_HEADER: Int = (0x4).shl(4 + 3 * Byte.SIZE_BITS)
 private const val IPv6_VERSION_HEADER: Int = (0x6).shl(4 + 3 * Byte.SIZE_BITS)
 private const val IP_VERSION_MASK: Int = (0xF).shl(4 + 3 * Byte.SIZE_BITS)
 
+private const val OUTGOING_BATCH_BYTES = 64 * 1024
+private const val OUTGOING_BUFFER_POOL_SIZE = 64
+
 internal class OutgoingManager(private val bridge: SharedBridge) {
     private var jobMain: Job? = null
     private var jobRetrieve: Job? = null
 
-    private val mainBuffer = ByteBuffer.allocate(bridge.sslTerminal!!.getApplicationBufferSize())
-    private val channel = Channel<ByteBuffer>(0)
+    private val mainBuffer = ByteBuffer.allocate(
+        maxOf(bridge.sslTerminal!!.getApplicationBufferSize(), OUTGOING_BATCH_BYTES),
+    )
+    private val freeChannel = Channel<ByteBuffer>(OUTGOING_BUFFER_POOL_SIZE)
+    private val readyChannel = Channel<ByteBuffer>(OUTGOING_BUFFER_POOL_SIZE)
+
+    init {
+        repeat(OUTGOING_BUFFER_POOL_SIZE) {
+            freeChannel.trySend(ByteBuffer.allocate(bridge.PPP_MTU))
+        }
+    }
 
     internal fun launchJobMain() {
         jobMain = bridge.service.scope.launch(bridge.handler) {
@@ -37,14 +49,21 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
             while (isActive) {
                 mainBuffer.clear()
 
-                if (!load(channel.receive())) continue
+                val first = readyChannel.receive()
+                val loaded = try {
+                    load(first)
+                } finally {
+                    freeChannel.trySend(first)
+                }
+                if (!loaded) continue
 
-                while (isActive) {
-                    channel.tryReceive().getOrNull()?.also {
-                        load(it)
-                    } ?: break
-
-                    if (mainBuffer.remaining() < minCapacity) break
+                while (isActive && mainBuffer.remaining() >= minCapacity) {
+                    val next = readyChannel.tryReceive().getOrNull() ?: break
+                    try {
+                        load(next)
+                    } finally {
+                        freeChannel.trySend(next)
+                    }
                 }
 
                 mainBuffer.flip()
@@ -55,20 +74,11 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
 
     private fun launchJobRetrieve() {
         jobRetrieve = bridge.service.scope.launch(bridge.handler) {
-            val bufferAlpha = ByteBuffer.allocate(bridge.PPP_MTU)
-            val bufferBeta = ByteBuffer.allocate(bridge.PPP_MTU)
-            var isBlockingAlpha = true
-
             while (isActive) {
-                isBlockingAlpha = if (isBlockingAlpha) {
-                    bridge.ipTerminal!!.readPacket(bufferAlpha)
-                    channel.send(bufferAlpha)
-                    false
-                } else {
-                    bridge.ipTerminal!!.readPacket(bufferBeta)
-                    channel.send(bufferBeta)
-                    true
-                }
+                val buffer = freeChannel.receive()
+                buffer.clear()
+                bridge.ipTerminal!!.readPacket(buffer)
+                readyChannel.send(buffer)
             }
         }
     }
@@ -109,6 +119,7 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
     internal fun cancel() {
         jobMain?.cancel()
         jobRetrieve?.cancel()
-        channel.close()
+        readyChannel.close()
+        freeChannel.close()
     }
 }

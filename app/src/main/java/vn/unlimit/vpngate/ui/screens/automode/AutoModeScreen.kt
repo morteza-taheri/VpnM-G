@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -96,6 +97,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
@@ -119,6 +121,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -127,6 +130,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -149,6 +155,7 @@ import vn.unlimit.vpngate.viewmodels.AutoModeDisplayState
 import vn.unlimit.vpngate.viewmodels.AutoModeViewModel
 import vn.unlimit.vpngate.viewmodels.combineAutoModeState
 import vn.unlimit.vpngate.viewmodels.tryNextEnabled
+import vn.unlimit.vpngate.viewmodels.tryNextProtocolEnabled
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -193,8 +200,21 @@ fun AutoModeScreen(
         mutableStateOf(viewModel.dataUtil.getDeveloperMode())
     }
     var selectedCountry by remember { mutableStateOf(viewModel.autoModeCountry()) }
+    var excludedCountries by remember { mutableStateOf(viewModel.autoModeExcludedCountries()) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var availableCountries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                excludedCountries = viewModel.autoModeExcludedCountries()
+                selectedCountry = viewModel.autoModeCountry()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         availableCountries = withContext(Dispatchers.IO) { AutoModeEngine.availableCountries() }
@@ -213,6 +233,7 @@ fun AutoModeScreen(
     }
     LaunchedEffect(state) {
         developerMode = viewModel.dataUtil.getDeveloperMode()
+        excludedCountries = viewModel.autoModeExcludedCountries()
     }
 
     // Permission launchers
@@ -436,6 +457,17 @@ fun AutoModeScreen(
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         val metrics = rememberWindowMetrics()
+        val countryNameByCode = remember(availableCountries) {
+            availableCountries.associate { it.first.uppercase() to it.second }
+        }
+        val activeDisplay = displayState.display
+        val heroStageTint = when (activeDisplay) {
+            is AutoModeState.Connected -> Color(0xFF10B981).copy(alpha = 0.08f)
+            is AutoModeState.Connecting -> Color(0xFFF59E0B).copy(alpha = 0.08f)
+            is AutoModeState.Error -> MaterialTheme.colorScheme.error.copy(alpha = 0.07f)
+            else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.04f)
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -447,76 +479,214 @@ fun AutoModeScreen(
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Hero Connection Button
-            //
-            // BUG-1: renders from the combined display state, not the Auto Mode
-            // run state, so a tunnel this run does not own shows as Connected.
-            AutoConnectHeroButton(
-                state = displayState.display,
-                isExternal = displayState.isExternal,
-                onClick = { startAutoModeWithAllChecks() },
-            )
-
-            Spacer(modifier = Modifier.height(if (metrics.isCompactHeight) 14.dp else 24.dp))
-
-            // Try Next Server Button
-            // Active during Connecting, Connected (incl. external) and Error; disabled only when
-            // the *display* state is genuinely Disconnected. Deriving this from `displayState.display`
-            // (the same combined state the hero button renders) is BLOCK v1.0.68 PART A: for a
-            // manual/external tunnel the controller is Disconnected, so the old `state !is
-            // Disconnected` wrongly disabled the button; skipToNextServer() already handles it.
-            val canTryNext = tryNextEnabled(displayState.display)
-            FilledTonalButton(
-                onClick = { viewModel.tryNextServer() },
-                enabled = canTryNext,
+            // Modernized top header strip with excluded-count indicator
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(metrics.buttonHeight),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                ),
+                    .padding(bottom = if (metrics.isCompactHeight) 6.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Icon(
-                    Icons.Rounded.SkipNext,
-                    contentDescription = null,
-                    modifier = Modifier.size(if (metrics.isCompactWidth) 18.dp else 20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.auto_mode_try_next_server),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.auto_mode_status_header),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (excludedCountries.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(0.5.dp, ExtendedTheme.cardBorder),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.auto_mode_excluded_count_badge,
+                                excludedCountries.size,
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
 
-            // Country filter — the selected ISO country code is applied by the
-            // engine before the existing quality/history ordering is evaluated.
+            // Modern atmospheric stage hosting the hero connection button
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(heroStageTint, Color.Transparent),
+                            ),
+                        )
+                        .padding(vertical = if (metrics.isCompactHeight) 10.dp else 18.dp),
+                ) {
+                    // Hero Connection Button
+                    //
+                    // BUG-1: renders from the combined display state, not the Auto Mode
+                    // run state, so a tunnel this run does not own shows as Connected.
+                    AutoConnectHeroButton(
+                        state = activeDisplay,
+                        isExternal = displayState.isExternal,
+                        onClick = { startAutoModeWithAllChecks() },
+                    )
+                }
+            }
+
+            // Active / Connecting server info card — rendered from displayState.display so
+            // manual/external tunnels also show their country flag, country name, host, and protocol.
+            when (val s = activeDisplay) {
+                is AutoModeState.Connecting -> {
+                    val resolvedCountryName = s.countryLong?.takeIf { it.isNotBlank() }
+                        ?: s.countryShort?.trim()?.uppercase()?.let { countryNameByCode[it] ?: it }
+                    ServerInfoCard(
+                        hostname = s.hostname,
+                        ip = s.ip,
+                        countryShort = s.countryShort,
+                        countryName = resolvedCountryName,
+                        protocol = s.protocol?.id?.replace('_', ' ').orEmpty(),
+                        origin = s.origin,
+                        speed = s.speed,
+                        ping = s.ping,
+                        attempt = s.attempt.takeIf { it > 0 },
+                        total = s.total.takeIf { it > 0 },
+                    )
+                }
+                is AutoModeState.Connected -> {
+                    val resolvedCountryName = s.countryLong?.takeIf { it.isNotBlank() }
+                        ?: s.countryShort?.trim()?.uppercase()?.let { countryNameByCode[it] ?: it }
+                    ServerInfoCard(
+                        hostname = s.hostname,
+                        ip = s.ip,
+                        countryShort = s.countryShort,
+                        countryName = resolvedCountryName,
+                        protocol = s.protocol?.id?.replace('_', ' ').orEmpty(),
+                        origin = s.origin,
+                        speed = s.speed,
+                        ping = s.ping,
+                        attempt = null,
+                        total = null,
+                    )
+                }
+                else -> Unit
+            }
+
+            Spacer(modifier = Modifier.height(if (metrics.isCompactHeight) 12.dp else 16.dp))
+
+            // Split Try Next controls: (A) another server, (B) another protocol on the same server
+            val canTryNextServer = tryNextEnabled(activeDisplay)
+            val canTryNextProtocol = tryNextProtocolEnabled(activeDisplay)
+            if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TryNextServerButton(
+                        enabled = canTryNextServer,
+                        onClick = { viewModel.tryNextServer() },
+                        compact = metrics.isCompactWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("try_next_server_button"),
+                    )
+                    TryNextProtocolButton(
+                        enabled = canTryNextProtocol,
+                        onClick = { viewModel.tryNextProtocol() },
+                        compact = metrics.isCompactWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("try_next_protocol_button"),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TryNextServerButton(
+                        enabled = canTryNextServer,
+                        onClick = { viewModel.tryNextServer() },
+                        compact = metrics.isCompactWidth,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("try_next_server_button"),
+                    )
+                    TryNextProtocolButton(
+                        enabled = canTryNextProtocol,
+                        onClick = { viewModel.tryNextProtocol() },
+                        compact = metrics.isCompactWidth,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("try_next_protocol_button"),
+                    )
+                }
+            }
+
+            // Target Country filter — applied by the engine before history/quality ranking.
             val selectedCountryName = if (selectedCountry == AutoModeEngine.COUNTRY_RANDOM) {
                 stringResource(R.string.auto_mode_random_server)
             } else {
                 availableCountries.firstOrNull { it.first.equals(selectedCountry, ignoreCase = true) }?.second
                     ?: stringResource(R.string.auto_mode_random_server)
             }
-            Box(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            val selectedCountryIsExcluded = selectedCountry != AutoModeEngine.COUNTRY_RANDOM &&
+                selectedCountry.uppercase() in excludedCountries
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (metrics.isCompactHeight) 48.dp else 54.dp)
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { countryMenuExpanded = true },
+                        .clickable { countryMenuExpanded = true }
+                        .testTag("auto_mode_country_selector"),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (selectedCountryIsExcluded) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                        } else {
+                            ExtendedTheme.cardBorder
+                        },
+                    ),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = if (metrics.isCompactWidth) 12.dp else 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (metrics.isCompactWidth) 12.dp else 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -527,20 +697,30 @@ fun AutoModeScreen(
                         ) {
                             FlagImage(
                                 countryCode = selectedCountry.takeUnless { it == AutoModeEngine.COUNTRY_RANDOM },
-                                modifier = Modifier.size(if (metrics.isCompactWidth) 26.dp else 30.dp),
+                                modifier = Modifier.size(if (metrics.isCompactWidth) 28.dp else 32.dp),
                                 corner = 8.dp,
                             )
-                            Text(
-                                selectedCountryName,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.auto_mode_target_country),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = selectedCountryName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         Icon(
                             Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Select server country",
+                            contentDescription = stringResource(R.string.auto_mode_target_country),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -570,18 +750,37 @@ fun AutoModeScreen(
                         },
                     )
                     availableCountries.forEach { (code, name) ->
+                        val isExcluded = code.uppercase() in excludedCountries
                         DropdownMenuItem(
                             text = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     FlagImage(
                                         countryCode = code,
                                         modifier = Modifier.size(28.dp),
                                         corner = 6.dp,
                                     )
-                                    Text(name)
+                                    Text(
+                                        text = name,
+                                        color = if (isExcluded) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (isExcluded) {
+                                        Text(
+                                            text = "×",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
                                 }
                             },
                             onClick = {
@@ -594,18 +793,40 @@ fun AutoModeScreen(
                 }
             }
 
+            if (selectedCountryIsExcluded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.auto_mode_country_excluded_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
             // Error display card
             if (state is AutoModeState.Error) {
                 val error = state as AutoModeState.Error
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     ),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 20.dp),
+                        .padding(top = 14.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -620,27 +841,17 @@ fun AutoModeScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = when {
-                                // VpnM Phase 1.5: the empty-list guard carries an
-                                // already-localised, actionable message, so it
-                                // must not be swallowed by the generic branch.
                                 error.message == context.getString(
                                     R.string.update_server_list_first,
                                 ) -> error.message
                                 error.message == AutoModeController.ERROR_NO_SERVER ->
                                     stringResource(R.string.auto_mode_error_no_server)
-                                // BLOCK v1.0.75 (D-2): every candidate of the
-                                // session has been tried — say so instead of the
-                                // generic failure text.
                                 error.message == AutoModeController.ERROR_NO_MORE_UNTRIED ->
                                     stringResource(R.string.auto_mode_error_no_more_untried)
                                 error.message == AutoModeController.ERROR_NO_ENABLED_PROTOCOL ->
                                     stringResource(R.string.auto_mode_error_no_enabled_protocol)
                                 error.message == AutoModeController.ERROR_VPN_PERMISSION ->
                                     stringResource(R.string.auto_mode_error_vpn_permission)
-                                // v1.0.42 (§1.6.35 / F2): the offline terminal. Without
-                                // this branch the user would see the generic failure text
-                                // and could not tell that the device, not the servers,
-                                // is the problem.
                                 error.message == AutoModeController.ERROR_NO_NETWORK ->
                                     stringResource(R.string.auto_mode_error_no_network)
                                 else -> stringResource(R.string.auto_mode_error_generic)
@@ -648,8 +859,6 @@ fun AutoModeScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    // VpnM Phase 1.5: give the user the way out the spec asks
-                    // for — go update the server list.
                     if (error.message == context.getString(R.string.update_server_list_first)) {
                         Spacer(modifier = Modifier.width(8.dp))
                         TextButton(onClick = onNavigateHome) {
@@ -659,42 +868,16 @@ fun AutoModeScreen(
                 }
             }
 
-            // Active server info card
-            when (val s = state) {
-                is AutoModeState.Connecting -> {
-                    ServerInfoCard(
-                        hostname = s.hostname,
-                        ip = s.ip,
-                        protocol = s.protocol?.id?.replace('_', ' ').orEmpty(),
-                        speed = s.speed,
-                        ping = s.ping,
-                        attempt = s.attempt,
-                        total = s.total,
-                    )
-                }
-                is AutoModeState.Connected -> {
-                    ServerInfoCard(
-                        hostname = s.hostname,
-                        ip = s.ip,
-                        protocol = s.protocol?.id?.replace('_', ' ').orEmpty(),
-                        speed = s.speed,
-                        ping = s.ping,
-                        attempt = null,
-                        total = null,
-                    )
-                }
-                else -> Unit
-            }
-
-            // Slim Auto-Reconnect toggle bar (no icon, compact single-row height)
+            // Auto-Reconnect toggle bar (>= 48.dp touch target)
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .toggleable(
                         value = autoReconnect,
                         role = Role.Switch,
@@ -703,12 +886,13 @@ fun AutoModeScreen(
                             viewModel.dataUtil.setAutoReconnectInAutoMode(it)
                             AutoModeEngine.onAutoReconnectSettingChanged(it)
                         },
-                    ),
+                    )
+                    .testTag("auto_reconnect_toggle"),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -724,7 +908,7 @@ fun AutoModeScreen(
                     Switch(
                         checked = autoReconnect,
                         onCheckedChange = null,
-                        modifier = Modifier.scale(0.84f),
+                        modifier = Modifier.scale(0.86f),
                     )
                 }
             }
@@ -735,10 +919,87 @@ fun AutoModeScreen(
                     state = state,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 18.dp, bottom = 12.dp),
+                        .padding(top = 16.dp, bottom = 12.dp),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TryNextServerButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+        ),
+    ) {
+        Icon(
+            Icons.Rounded.SkipNext,
+            contentDescription = null,
+            modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.auto_mode_try_next_server),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TryNextProtocolButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            } else {
+                ExtendedTheme.cardBorder
+            },
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.primary,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+        ),
+    ) {
+        Icon(
+            Icons.Rounded.Sync,
+            contentDescription = null,
+            modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.auto_mode_try_next_protocol),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1424,20 +1685,35 @@ private data class StateConfig(
 private fun ServerInfoCard(
     hostname: String?,
     ip: String?,
+    countryShort: String?,
+    countryName: String?,
     protocol: String,
+    origin: ConnectionOrigin,
     speed: Long,
     ping: Int,
     attempt: Int?,
     total: Int?,
 ) {
     val metrics = rememberWindowMetrics()
+    val hasSpeed = speed > 0L
+    val hasPing = ping > 0
+    val displayCountry = countryName?.takeIf { it.isNotBlank() }
+        ?: countryShort?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        ?: stringResource(R.string.auto_mode_unknown_country)
+    val originLabelRes = when (origin) {
+        ConnectionOrigin.AUTO_CONNECT -> R.string.automode_origin_auto_connect
+        ConnectionOrigin.AUTO_RECONNECT -> R.string.automode_origin_auto_reconnect
+        ConnectionOrigin.MANUAL -> R.string.automode_origin_manual
+    }
+
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (metrics.isCompactHeight) 12.dp else 18.dp),
+            .padding(top = if (metrics.isCompactHeight) 10.dp else 14.dp)
+            .testTag("active_server_info_card"),
     ) {
         Column(
             modifier = Modifier
@@ -1445,31 +1721,50 @@ private fun ServerInfoCard(
                 .padding(metrics.cardPadding),
             verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactWidth) 9.dp else 12.dp),
         ) {
-            // Header: Host & IP
-            FlowRow(
+            // Header: Country flag + Country name + Host/IP + Protocol pill
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f, fill = false)) {
+                FlagImage(
+                    countryCode = countryShort,
+                    modifier = Modifier.size(if (metrics.isCompactWidth) 38.dp else 44.dp),
+                    corner = 10.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = hostname ?: stringResource(R.string.auto_mode_server_name, "-"),
+                        text = displayCountry,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = stringResource(R.string.auto_mode_server_ip, ip ?: "-"),
-                        style = MonospaceStyle.copy(fontSize = if (metrics.isCompactWidth) 11.sp else 12.sp),
+                        text = hostname ?: stringResource(R.string.auto_mode_server_name, "-"),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!ip.isNullOrBlank()) {
+                        Text(
+                            text = stringResource(R.string.auto_mode_server_ip, ip),
+                            style = MonospaceStyle.copy(
+                                fontSize = if (metrics.isCompactWidth) 11.sp else 12.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (protocol.isNotBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                     ) {
@@ -1479,41 +1774,74 @@ private fun ServerInfoCard(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
                 }
             }
 
-            // Metrics row: Speed & Ping (stacks gracefully on very narrow width / large font)
-            if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetricChip(
-                        icon = Icons.Rounded.Speed,
-                        label = stringResource(R.string.auto_mode_server_speed, speed / 1_000_000),
-                        modifier = Modifier.fillMaxWidth(),
+            // Origin pill
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(0.5.dp, ExtendedTheme.cardBorder),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
                     )
-                    MetricChip(
-                        icon = Icons.Rounded.NetworkCheck,
-                        label = stringResource(R.string.auto_mode_server_ping, ping),
-                        modifier = Modifier.fillMaxWidth(),
+                    Text(
+                        text = stringResource(originLabelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MetricChip(
-                        icon = Icons.Rounded.Speed,
-                        label = stringResource(R.string.auto_mode_server_speed, speed / 1_000_000),
-                        modifier = Modifier.weight(1f),
-                    )
-                    MetricChip(
-                        icon = Icons.Rounded.NetworkCheck,
-                        label = stringResource(R.string.auto_mode_server_ping, ping),
-                        modifier = Modifier.weight(1f),
-                    )
+            }
+
+            // Metrics row: shown only when real measurements are available (avoids bogus 0 values on external tunnels)
+            if (hasSpeed || hasPing) {
+                if (metrics.isVeryCompactWidth || metrics.isLargeFontScale || !(hasSpeed && hasPing)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (hasSpeed) {
+                            MetricChip(
+                                icon = Icons.Rounded.Speed,
+                                label = stringResource(R.string.auto_mode_server_speed, speed / 1_000_000),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (hasPing) {
+                            MetricChip(
+                                icon = Icons.Rounded.NetworkCheck,
+                                label = stringResource(R.string.auto_mode_server_ping, ping),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MetricChip(
+                            icon = Icons.Rounded.Speed,
+                            label = stringResource(R.string.auto_mode_server_speed, speed / 1_000_000),
+                            modifier = Modifier.weight(1f),
+                        )
+                        MetricChip(
+                            icon = Icons.Rounded.NetworkCheck,
+                            label = stringResource(R.string.auto_mode_server_ping, ping),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 

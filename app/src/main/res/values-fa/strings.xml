@@ -270,7 +270,13 @@
     <string name="auto_mode_error_no_server">اتصال به هیچ سرور قابل‌دستیابی ممکن نشد.</string>
     <string name="auto_mode_error_generic">حالت خودکار ناموفق بود. برای تلاش مجدد ضربه بزنید.</string>
     <string name="auto_mode_error_vpn_permission">حالت خودکار به مجوز VPN نیاز دارد. لطفاً اجازه دهید و دوباره تلاش کنید.</string>
-    <string name="auto_mode_try_next_server">امتحان سرور بعدی</string>
+    <string name="auto_mode_try_next_server">سرور دیگر</string>
+    <string name="auto_mode_try_next_protocol">پروتکل دیگر</string>
+    <string name="auto_mode_target_country">کشور هدف</string>
+    <string name="auto_mode_excluded_count_badge">%1$d مستثنی</string>
+    <string name="auto_mode_country_excluded_warning">این کشور در تنظیمات برای حالت خودکار مستثنی شده است.</string>
+    <string name="auto_mode_unknown_country">کشور نامشخص</string>
+    <string name="auto_mode_status_header">اتصال خودکار</string>
     <string name="auto_mode_log_title">گزارش</string>
     <string name="auto_mode_log_copy">کپی</string>
     <string name="auto_mode_log_clear">پاک‌سازی</string>
@@ -366,6 +372,12 @@
     <string name="setting_download_vpn_gate_csv">دریافت CSV سایت VPN Gate</string>
     <string name="setting_exclude_russia">حذف سرورهای روسیه</string>
     <string name="setting_exclude_russia_hint">به‌صورت پیش‌فرض فعال است؛ سرورهای روسیه هنگام به‌روزرسانی از فهرست نگهداری‌شده حذف می‌شوند.</string>
+    <string name="setting_auto_mode_excluded_countries_title">کشورهای مستثنی در حالت خودکار</string>
+    <string name="setting_auto_mode_excluded_countries_subtitle">در اتصال خودکار نادیده گرفته می‌شوند، اما در لیست سرورها باقی می‌مانند و می‌توانید دستی به آن‌ها متصل شوید.</string>
+    <string name="setting_auto_mode_excluded_countries_add">افزودن کشور به لیست استثنا</string>
+    <string name="setting_auto_mode_excluded_countries_empty">هیچ کشوری در حالت خودکار مستثنی نشده است.</string>
+    <string name="setting_auto_mode_excluded_countries_none_left">همهٔ کشورهای موجود در لیست فعلی مستثنی شده‌اند.</string>
+    <string name="setting_auto_mode_excluded_countries_remove_cd">حذف %1$s از کشورهای مستثنی</string>
     <string name="setting_download_vpn_gate_csv_hint">همزمان فایل CSV رسمی نیز دریافت و ادغام شود. در حالت خاموش، بروزرسانی سریع مبتنی بر HTML حفظ میشود.</string>
     <string name="setting_server_update_timeout_value">%1$d ثانیه</string>
     <string name="setting_server_update_interval_label">فاصله بروزرسانی لیست سرورها</string>

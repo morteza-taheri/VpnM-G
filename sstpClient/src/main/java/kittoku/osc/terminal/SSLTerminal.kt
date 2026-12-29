@@ -211,6 +211,8 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         socket = Socket().also {
             val timeoutMs = connectTimeoutSec * 1000
             it.tcpNoDelay = doTcpNoDelay
+            runCatching { it.receiveBufferSize = 256 * 1024 }
+            runCatching { it.sendBufferSize = 256 * 1024 }
             // BLOCK v1.0.78: bounded connect, and a read timeout BEFORE the
             // handshake (the old code only set soTimeout after the SSTP HTTP
             // setup, so a peer that accepted the TCP connection and then went
@@ -227,8 +229,8 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             }
         }
 
-        inboundBuffer = ByteBuffer.allocate(engine.session.packetBufferSize).also { it.limit(0) }
-        outboundBuffer = ByteBuffer.allocate(engine.session.packetBufferSize)
+        inboundBuffer = ByteBuffer.allocate(maxOf(engine.session.packetBufferSize, 128 * 1024)).also { it.limit(0) }
+        outboundBuffer = ByteBuffer.allocate(maxOf(engine.session.packetBufferSize, 64 * 1024))
 
         try {
             startSSLHandshake()
@@ -435,11 +437,12 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     internal fun receive(buffer: ByteBuffer): SSLEngineResult {
-        var startPayload: Int
+        var startPayload = buffer.position()
         var result: SSLEngineResult
+        var unwrappedAny = false
+        val appBufSize = engine.session.applicationBufferSize
 
         while (true) {
-            startPayload = buffer.position()
             buffer.position(buffer.limit())
             buffer.limit(buffer.capacity())
 
@@ -447,19 +450,35 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
             when (result.status) {
                 SSLEngineResult.Status.OK -> {
-                    break
+                    unwrappedAny = true
+                    buffer.limit(buffer.position())
+                    buffer.position(startPayload)
+                    if (result.handshakeStatus != SSLEngineResult.HandshakeStatus.NOT_HANDSHAKING ||
+                        engine.handshakeStatus != SSLEngineResult.HandshakeStatus.NOT_HANDSHAKING ||
+                        !inboundBuffer.hasRemaining() ||
+                        buffer.capacity() - buffer.limit() < appBufSize
+                    ) {
+                        break
+                    }
                 }
 
                 SSLEngineResult.Status.BUFFER_OVERFLOW -> {
                     buffer.limit(buffer.position())
                     buffer.position(startPayload)
+                    if (unwrappedAny) {
+                        break
+                    }
 
                     buffer.slide()
+                    startPayload = buffer.position()
                 }
 
                 SSLEngineResult.Status.BUFFER_UNDERFLOW -> {
                     buffer.limit(buffer.position())
                     buffer.position(startPayload)
+                    if (unwrappedAny) {
+                        break
+                    }
 
                     inboundBuffer.slide()
 
@@ -489,32 +508,36 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             }
         }
 
-        buffer.limit(buffer.position())
-        buffer.position(startPayload)
-
         return result
     }
 
     internal suspend fun send(buffer: ByteBuffer): SSLEngineResult {
         mutex.withLock {
             var result: SSLEngineResult
+            val packetBufSize = engine.session.packetBufferSize
+            outboundBuffer.clear()
 
             while (true) {
-                outboundBuffer.clear()
+                if (outboundBuffer.position() > 0 && outboundBuffer.remaining() < packetBufSize) {
+                    socketOutputStream.write(outboundBuffer.array(), 0, outboundBuffer.position())
+                    outboundBuffer.clear()
+                }
 
                 result = engine.wrap(buffer, outboundBuffer)
+                if (result.status == SSLEngineResult.Status.BUFFER_OVERFLOW && outboundBuffer.position() > 0) {
+                    socketOutputStream.write(outboundBuffer.array(), 0, outboundBuffer.position())
+                    outboundBuffer.clear()
+                    continue
+                }
                 if (result.status != SSLEngineResult.Status.OK) {
                     throw NotImplementedError(result.status.name)
                 }
 
-                socketOutputStream.write(
-                    outboundBuffer.array(),
-                    0,
-                    outboundBuffer.position()
-                )
-
                 if (!buffer.hasRemaining()) {
-                    socketOutputStream.flush()
+                    if (outboundBuffer.position() > 0) {
+                        socketOutputStream.write(outboundBuffer.array(), 0, outboundBuffer.position())
+                        socketOutputStream.flush()
+                    }
 
                     break
                 }

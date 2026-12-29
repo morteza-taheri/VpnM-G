@@ -310,6 +310,12 @@ class AutoModeController(
     private val wifiSsidProvider: () -> String? = { null },
     private val wifiSsidHistoryProvider: suspend (String) -> Map<String, ServerWifiSsidHistoryView> = { emptyMap() },
     /**
+     * Most recent traffic-qualified (hostName, protocol) successes for the active
+     * network source (exact consented Wi-Fi SSID when present, otherwise physical
+     * network type such as Cellular or general Wi-Fi), newest first.
+     */
+    private val networkProtocolHistoryProvider: suspend (NetworkType, String?) -> List<NetworkProtocolSuccess> = { _, _ -> emptyList() },
+    /**
      * BLOCK v1.0.77 (REQ-ORIGIN-001): where the origin of the live tunnel is
      * persisted, so D-3's label survives a process death while the tunnel stays
      * up (the OS kills the activity routinely; the VPN service survives).
@@ -1086,6 +1092,12 @@ enum class AttemptOutcome {
      * Outside a live run it just logs and returns.
      */
     private val skipRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val skipProtocolRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile
+    private var preferredProtocolOverride: Pair<String, AutoModeProtocol>? = null
+    private val currentServerTriedProtocols = mutableSetOf<AutoModeProtocol>()
+    @Volatile
+    private var currentServerProtocolKey: String? = null
 
     /**
      * v1.0.54 (§1.6.46) PART 1 / R-1: the Connected-branch skip is a single
@@ -1152,6 +1164,7 @@ enum class AttemptOutcome {
 
         if (connecting) {
             adapter.log("[AUTO] Skipping current server; trying next")
+            skipProtocolRequested.set(false)
             skipRequested.set(true)
             adapterSkipSignal?.invoke()
             return
@@ -1315,6 +1328,140 @@ enum class AttemptOutcome {
             synchronized(transitionLock) {
                 overrideServers = if (remaining.isNotEmpty()) remaining else null
                 startLocked()
+            }
+        }
+    }
+
+    /**
+     * Try another supported & enabled protocol on the **same** server.
+     * - While Connecting: cancels the in-flight protocol attempt and continues with
+     *   the next usable protocol on this same server.
+     * - While Connected (owned or external): disconnects cleanly and dials the next
+     *   supported & enabled protocol on this same server without changing servers.
+     */
+    fun skipToNextProtocol() {
+        val current = _state.value
+        val connecting = current is AutoModeState.Connecting && isRunning
+        val isConnected = current is AutoModeState.Connected
+
+        if (connecting) {
+            adapter.log("[AUTO] Skipping current protocol; trying another protocol on this server")
+            skipRequested.set(false)
+            skipProtocolRequested.set(true)
+            adapterSkipSignal?.invoke()
+            return
+        }
+
+        val liveHost: String?
+        val liveIp: String?
+        val liveProtocol: AutoModeProtocol?
+        val owned: AutoModeCandidate?
+        if (isConnected) {
+            liveHost = current.hostname
+            liveIp = current.ip
+            liveProtocol = current.protocol
+            owned = connectedCandidate
+        } else {
+            val tracker = GlobalVpnTracker.vpnState.value
+            if (tracker.status != VpnConnectionStatus.CONNECTED) {
+                adapter.log("[AUTO] Next protocol requested but disconnected or inactive")
+                return
+            }
+            liveHost = tracker.serverHost
+            liveIp = tracker.serverIp
+            liveProtocol = AutoModeProtocol.fromTrackerId(tracker.protocol)
+            owned = null
+        }
+
+        val targetKey = owned?.let { serverKey(it) } ?: serverKey(liveIp, liveHost)
+        synchronized(transitionLock) {
+            if (skipInFlight) {
+                adapter.log("[AUTO] Skip already in flight; duplicate protocol switch ignored")
+                return
+            }
+            skipInFlight = true
+            connectedWatcher?.cancel()
+            connectedWatcher = null
+            handoverCheckJob?.cancel()
+            handoverCheckJob = null
+            physicalLossJob?.cancel()
+            physicalLossJob = null
+            pendingHandoverLossMessage = null
+            pendingHandoverLossReason = null
+            TunnelStateWatcher.onTunnelLost = null
+            stopLivenessProbe()
+            job?.cancel()
+            job = scope.launch {
+                val priorities = protocolPriorityProvider()
+                val targetServer = owned ?: run {
+                    val all = runCatching { serverProvider() }.getOrDefault(emptyList())
+                    all.firstOrNull { candidate ->
+                        val sameIp = !liveIp.isNullOrBlank() && candidate.ip == liveIp
+                        val sameHost = !liveHost.isNullOrBlank() &&
+                            candidate.hostname?.equals(liveHost, ignoreCase = true) == true
+                        sameIp || sameHost
+                    }
+                }
+                if (targetServer == null) {
+                    adapter.log("[AUTO] Cannot switch protocol: current server ($targetKey) not found in list")
+                    synchronized(transitionLock) {
+                        skipInFlight = false
+                        job = null
+                    }
+                    return@launch
+                }
+                val usable = usableProtocols(targetServer, priorities)
+                if (usable.size <= 1) {
+                    adapter.log(
+                        "[AUTO] No alternative supported protocol available for " +
+                            "${targetServer.hostname ?: targetServer.ip}",
+                    )
+                    if (isConnected) {
+                        connectedCandidate = targetServer
+                        if (liveProtocol != null) {
+                            startConnectedWatcher(liveProtocol)
+                        }
+                    }
+                    synchronized(transitionLock) {
+                        skipInFlight = false
+                        job = null
+                    }
+                    return@launch
+                }
+
+                val key = serverKey(targetServer)
+                if (currentServerProtocolKey != key) {
+                    currentServerProtocolKey = key
+                    currentServerTriedProtocols.clear()
+                }
+                if (liveProtocol != null) {
+                    currentServerTriedProtocols.add(liveProtocol)
+                }
+                var nextProtocol = usable.firstOrNull { it !in currentServerTriedProtocols }
+                if (nextProtocol == null) {
+                    currentServerTriedProtocols.clear()
+                    if (liveProtocol != null) currentServerTriedProtocols.add(liveProtocol)
+                    nextProtocol = usable.firstOrNull { it != liveProtocol } ?: usable.first()
+                }
+                currentServerTriedProtocols.add(nextProtocol)
+
+                adapter.log(
+                    "[AUTO] Switching ${targetServer.hostname ?: targetServer.ip} " +
+                        "from ${liveProtocol?.id ?: "unknown"} to ${nextProtocol.id}",
+                )
+                connectedCandidate = null
+                adapter.disconnect()
+                synchronized(transitionLock) {
+                    if (!skipInFlight) {
+                        adapter.log("[AUTO] Protocol switch superseded by stop; not relaunching")
+                        job = null
+                    } else {
+                        overrideServers = listOf(targetServer)
+                        preferredProtocolOverride = key to nextProtocol
+                        runOrigin = ConnectionOrigin.AUTO_CONNECT
+                        job = scope.launch { runAutoMode() }
+                    }
+                }
             }
         }
     }
@@ -2309,6 +2456,8 @@ enum class AttemptOutcome {
             TunnelStateWatcher.onTunnelLost = null
             stopLivenessProbe()
             skipRequested.set(false)
+            skipProtocolRequested.set(false)
+            preferredProtocolOverride = null
             // v1.0.54 (§1.6.46) PART 1 / R-1: a stop ends any skip that was
             // still being prepared, so a later Connected skip is not coalesced
             // against a transition that no longer exists.
@@ -2506,6 +2655,10 @@ enum class AttemptOutcome {
         TunnelStateWatcher.onTunnelLost = null
         stopLivenessProbe()
         skipRequested.set(false)
+        skipProtocolRequested.set(false)
+        preferredProtocolOverride = null
+        currentServerTriedProtocols.clear()
+        currentServerProtocolKey = null
         // v1.0.54 (§1.6.46) PART 1 / R-1: see [stop].
         skipInFlight = false
         overrideServers = null
@@ -2878,6 +3031,12 @@ enum class AttemptOutcome {
             wifiSsid = wifiSsidProvider,
         )
         currentObservedNetworkType = connectedNetworkSnapshot?.networkType ?: NetworkType.UNKNOWN
+        val connectedKey = serverKey(server)
+        if (currentServerProtocolKey != connectedKey) {
+            currentServerProtocolKey = connectedKey
+            currentServerTriedProtocols.clear()
+        }
+        currentServerTriedProtocols.add(protocol)
         setState(
             AutoModeState.Connected(
                 hostname = server.hostname,
@@ -2886,6 +3045,8 @@ enum class AttemptOutcome {
                 speed = server.speed,
                 ping = server.ping,
                 origin = runOrigin,
+                countryShort = server.countryShort,
+                countryLong = server.countryLong,
             )
         )
         // Set BEFORE the watcher is armed: an OS-level loss can be
@@ -2910,8 +3071,31 @@ enum class AttemptOutcome {
         priorities: List<AutoModeProtocol>,
         now: Long,
         wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
+        networkProtocolHistory: List<NetworkProtocolSuccess> = emptyList(),
     ): Pair<AutoModeCandidate, AutoModeProtocol>? {
-        if (history.isEmpty() || network == NetworkType.UNKNOWN) return null
+        if (network == NetworkType.UNKNOWN) return null
+        if (networkProtocolHistory.isNotEmpty()) {
+            val byHost = all.associateBy { it.hostname?.trim()?.lowercase().orEmpty() }
+            for (entry in networkProtocolHistory) {
+                val hostKey = entry.hostName.trim().lowercase()
+                if (hostKey.isEmpty()) continue
+                val candidate = byHost[hostKey] ?: continue
+                val hostExact = candidate.hostname?.trim().orEmpty()
+                val h = history.viewOf(candidate)
+                val lastFailure = h?.lastFailureAtOn(network)
+                if (lastFailure != null && lastFailure > entry.lastSuccessAt) continue
+                if (network == NetworkType.WIFI) {
+                    val ssidFail = wifiSsidHistory[hostExact]?.lastServerFailureAt
+                    if (ssidFail != null && ssidFail > entry.lastSuccessAt) continue
+                }
+                val protocol = AutoModeProtocol.fromId(entry.protocolId) ?: continue
+                val usable = usableProtocols(candidate, priorities)
+                if (protocol in usable) {
+                    return candidate to protocol
+                }
+            }
+        }
+        if (history.isEmpty()) return null
         val cutoff = now - KNOWN_GOOD_WINDOW_MS
         val best = all
             .filter { isKnownGood(it, history, network, cutoff) }
@@ -2919,19 +3103,26 @@ enum class AttemptOutcome {
             .firstOrNull() ?: return null
         val usable = usableProtocols(best, priorities)
         if (usable.isEmpty()) return null
-        // The user's current Wi-Fi/Cellular priority is authoritative.
-        // Connection history may rank servers, but must never reorder protocols.
-        return best to usable.first()
+        return best to orderWithRememberedProtocol(usable, history.viewOf(best)).first()
     }
 
     /**
-     * The user-configured protocol order is authoritative on every run.
-     * History may influence server ranking, but never protocol priority.
+     * Promote the remembered healthy protocol (if provided explicitly for this
+     * network/SSID or recorded in [view]) to the front **only** when it is
+     * already in [supported] (i.e. supported by the server, enabled by the user,
+     * and automatable). Disabled or unsupported protocols are never introduced.
      */
     internal fun orderWithRememberedProtocol(
         supported: List<AutoModeProtocol>,
         view: ServerHistoryView?,
-    ): List<AutoModeProtocol> = supported
+        preferredProtocol: AutoModeProtocol? = null,
+    ): List<AutoModeProtocol> {
+        val remembered = preferredProtocol
+            ?: view?.lastSuccessProtocol?.let { AutoModeProtocol.fromId(it) }
+            ?: return supported
+        if (remembered !in supported) return supported
+        return listOf(remembered) + supported.filter { it != remembered }
+    }
 
     /**
      * F.29 §10: reorder **only within** `[from, to)` — one run of candidates the
@@ -3145,6 +3336,7 @@ enum class AttemptOutcome {
         val history = loadHistory()
         val runWifiSsid = runNetworkSnapshot.wifiSsid
         val exactWifiHistory = if (runNetworkType == NetworkType.WIFI) loadWifiSsidHistory(runWifiSsid) else emptyMap()
+        val networkProtocolHistory = loadNetworkProtocolHistory(runNetworkType, runWifiSsid)
         val throughputHistory = loadThroughputHistory(runNetworkType)
         val throughputRanked = all.withMeasuredThroughput(
             priorities = priorities,
@@ -3160,9 +3352,18 @@ enum class AttemptOutcome {
         // pipeline runs. The log names the path and the elapsed time.
         var fastFailedProtocol: Pair<String, AutoModeProtocol>? = null
         var fastSkippedKey: String? = null
+        var fastPreferredServerKey: String? = null
+        val protocolOverrideSnapshot = preferredProtocolOverride
+        preferredProtocolOverride = null
         if (runOrigin == ConnectionOrigin.AUTO_CONNECT && !wasOverride && !wasReconnect) {
             val fastTarget = knownGoodFastTarget(
-                throughputRanked, history, runNetworkType, priorities, System.currentTimeMillis(), exactWifiHistory,
+                throughputRanked,
+                history,
+                runNetworkType,
+                priorities,
+                System.currentTimeMillis(),
+                exactWifiHistory,
+                networkProtocolHistory,
             )
             if (fastTarget != null) {
                 val (fastServer, fastProtocol) = fastTarget
@@ -3170,6 +3371,7 @@ enum class AttemptOutcome {
                 currentServerIndex = 0
                 totalServerCount = all.size
                 skipRequested.set(false)
+                skipProtocolRequested.set(false)
                 adapter.log(
                     "[AUTO] Fast path: known-good ${fastServer.hostname ?: fastServer.ip} via ${fastProtocol.id}",
                 )
@@ -3189,6 +3391,8 @@ enum class AttemptOutcome {
                         attempt = 1,
                         total = all.size,
                         origin = runOrigin,
+                        countryShort = fastServer.countryShort,
+                        countryLong = fastServer.countryLong,
                     )
                 )
                 adapter.armTunnelWatch(fastProtocol)
@@ -3226,9 +3430,9 @@ enum class AttemptOutcome {
                     stopForNetworkLoss("during fast-path connection")
                     return
                 }
-                val fastSkipped = skipRequested.get()
-                if (fastSkipped) skipRequested.set(false)
-                if (!fastSkipped && fastOutcome == AttemptOutcome.TUNNEL_UP) {
+                val fastSkippedProtocol = skipProtocolRequested.getAndSet(false)
+                val fastSkipped = skipRequested.getAndSet(false)
+                if (!fastSkipped && !fastSkippedProtocol && fastOutcome == AttemptOutcome.TUNNEL_UP) {
                     adapter.log("[AUTO] Fast path succeeded in ${System.currentTimeMillis() - fastStart} ms")
                     sessionTriedKeys.add(serverKey(fastServer))
                     publishConnected(
@@ -3238,12 +3442,16 @@ enum class AttemptOutcome {
                         wedgeKey = wedgeKey(fastServer),
                         attemptProtocol = fastProtocol,
                         attemptToken = fastToken,
-                        attemptNetwork = runNetworkType,
+                        attemptNetwork = fastNetworkSnapshot.networkType,
                         attemptStartedAt = fastStartedAt,
                     )
                     return
                 }
-                if (fastSkipped) {
+                if (fastSkippedProtocol) {
+                    adapter.log(
+                        "[AUTO] Fast path protocol skipped by user; trying another protocol on the same server",
+                    )
+                } else if (fastSkipped) {
                     adapter.log(
                         "[AUTO] Fast path skipped by user; continuing with the normal pipeline",
                     )
@@ -3256,11 +3464,7 @@ enum class AttemptOutcome {
                 withContext(NonCancellable) { adapter.disconnect() }
                 adapter.awaitNativeSlotRelease(minOf(nativeSlotAwaitMs(), attemptTimeoutMs()))
                 sessionTriedKeys.add(serverKey(fastServer))
-                // A failed fast attempt is not a server verdict. Continue on the
-                // same server with its next enabled protocol; only the protocol
-                // already tested by the fast path is excluded from this run.
-                // A user skip remains a server-level skip for this run.
-                if (fastSkipped) {
+                if (fastSkipped || fastSkippedProtocol) {
                     recordHistory(
                         server = fastServer,
                         protocol = fastProtocol,
@@ -3285,17 +3489,55 @@ enum class AttemptOutcome {
                         startedAt = fastStartedAt,
                     )
                 }
-                if (fastSkipped) fastSkippedKey = wedgeKey(fastServer)
-                else fastFailedProtocol = serverKey(fastServer) to fastProtocol
+                if (fastSkipped) {
+                    fastSkippedKey = wedgeKey(fastServer)
+                } else {
+                    fastFailedProtocol = serverKey(fastServer) to fastProtocol
+                    if (fastSkippedProtocol) fastPreferredServerKey = serverKey(fastServer)
+                }
             }
         }
 
-        val qualitySortedByQuality = throughputRanked
+        val networkProtocolRecencyByHost = LinkedHashMap<String, Long>()
+        val networkPreferredProtocolByHost = LinkedHashMap<String, AutoModeProtocol>()
+        if (networkProtocolHistory.isNotEmpty()) {
+            for (entry in networkProtocolHistory) {
+                val hostKey = entry.hostName.trim().lowercase()
+                if (hostKey.isEmpty() || networkProtocolRecencyByHost.containsKey(hostKey)) continue
+                val proto = AutoModeProtocol.fromId(entry.protocolId) ?: continue
+                networkProtocolRecencyByHost[hostKey] = entry.lastSuccessAt
+                networkPreferredProtocolByHost[hostKey] = proto
+            }
+        }
+
+        val baseSorted = throughputRanked
             .sortedForAutoConnect(history, runNetworkType, wifiSsidHistory = exactWifiHistory)
-        // An unexpected drop seeds its server as the recovery target. Preserve
-        // that target at the head after history sorting so the remaining
-        // protocols on that server are tested before a different server.
-        val qualitySorted = if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
+        val qualitySortedByQuality = if (networkProtocolRecencyByHost.isEmpty()) {
+            baseSorted
+        } else {
+            val (matched, unmatched) = baseSorted.partition { candidate ->
+                val hostKey = candidate.hostname?.trim()?.lowercase().orEmpty()
+                val recency = networkProtocolRecencyByHost[hostKey] ?: return@partition false
+                val h = history.viewOf(candidate)
+                val lastFailure = h?.lastFailureAtOn(runNetworkType)
+                if (lastFailure != null && lastFailure > recency) return@partition false
+                if (runNetworkType == NetworkType.WIFI) {
+                    val ssidFail = exactWifiHistory[candidate.hostname?.trim().orEmpty()]?.lastServerFailureAt
+                    if (ssidFail != null && ssidFail > recency) return@partition false
+                }
+                true
+            }
+            matched.sortedByDescending { candidate ->
+                networkProtocolRecencyByHost[candidate.hostname?.trim()?.lowercase().orEmpty()] ?: 0L
+            } + unmatched
+        }
+        val qualitySorted = if (fastPreferredServerKey != null) {
+            val idx = qualitySortedByQuality.indexOfFirst { serverKey(it) == fastPreferredServerKey }
+            if (idx > 0) {
+                listOf(qualitySortedByQuality[idx]) +
+                    qualitySortedByQuality.filterIndexed { index, _ -> index != idx }
+            } else qualitySortedByQuality
+        } else if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
             val targetKey = serverKey(reconnectTarget)
             val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
             if (targetIndex > 0) {
@@ -3526,14 +3768,23 @@ enum class AttemptOutcome {
                         "in ${System.currentTimeMillis() - probeStartedAt}ms",
                 )
             }
-            // The enabled protocol list already follows the user's saved
-            // Wi-Fi/Cellular priority; history must not reorder this sequence.
-            val protocolOrder = orderWithRememberedProtocol(supported, history.viewOf(server))
+            val hostKeyLower = server.hostname?.trim()?.lowercase().orEmpty()
+            val explicitOverrideProtocol = protocolOverrideSnapshot
+                ?.takeIf { it.first == serverKey(server) }
+                ?.second
+            val preferredForServer = explicitOverrideProtocol
+                ?: networkPreferredProtocolByHost[hostKeyLower]
+            val protocolOrder = orderWithRememberedProtocol(
+                supported,
+                history.viewOf(server),
+                preferredProtocol = preferredForServer,
+            )
             attempt++
             sessionAttempts++
             adapter.log("[AUTO] Trying #$attempt ${server.hostname ?: server.ip}")
             rememberRemaining(servers, server)
             skipRequested.set(false)
+            skipProtocolRequested.set(false)
 
             // AUTOCONNECT-AUDIT D-2: the per-server cumulative NATIVE_BUSY retry-delay
             // budget that used to be accumulated here is gone. A refusal is no longer
@@ -3609,6 +3860,8 @@ enum class AttemptOutcome {
                         attempt = sessionAttempts.coerceAtLeast(1),
                         total = maxOf(sessionTotal, servers.size),
                         origin = runOrigin,
+                        countryShort = server.countryShort,
+                        countryLong = server.countryLong,
                     )
                 )
 
@@ -3714,13 +3967,10 @@ enum class AttemptOutcome {
                     return
                 }
 
-                if (skipRequested.get()) {
+                if (skipProtocolRequested.getAndSet(false)) {
                     adapter.log("[AUTO] Protocol skipped by user; trying the next protocol of this server")
-                    skipRequested.set(false)
                     adapter.disconnect()
                     connectedProtocol = null
-                    // F.29 §8.4: the user cancelled. Nothing about the server was
-                    // learned, so this is NEUTRAL and the server is not abandoned.
                     skippedByUser = true
                     recordHistory(
                         server = server,
@@ -3733,13 +3983,25 @@ enum class AttemptOutcome {
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
-                    // BLOCK v1.0.75 (D-1): ONE press skips the CURRENT PROTOCOL
-                    // attempt (cancelled through the adapter, stale-callback safe
-                    // via the attempt token) and continues with the next enabled
-                    // protocol of the SAME server. The next server is reached
-                    // only when this server's protocols are exhausted — the
-                    // cancel itself is recorded NEUTRAL above.
                     continue
+                }
+                if (skipRequested.getAndSet(false)) {
+                    adapter.log("[AUTO] Server skipped by user; trying next server")
+                    adapter.disconnect()
+                    connectedProtocol = null
+                    skippedByUser = true
+                    recordHistory(
+                        server = server,
+                        protocol = protocol,
+                        eventType = HistoryEventType.ATTEMPT_CANCELLED,
+                        outcome = HistoryOutcome.NEUTRAL,
+                        reason = HistoryFailureReason.USER_CANCELLED,
+                        networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
+                        token = attemptToken,
+                        startedAt = attemptStartedAt,
+                    )
+                    break
                 }
 
                 if (outcome == AttemptOutcome.TUNNEL_UP) {
@@ -4465,6 +4727,23 @@ enum class AttemptOutcome {
         } catch (e: Exception) {
             adapter.log("[HISTORY] exact Wi-Fi history read failed: ${e.javaClass.simpleName}; using general Wi-Fi history")
             emptyMap()
+        }
+    }
+
+    private suspend fun loadNetworkProtocolHistory(
+        networkType: NetworkType,
+        ssid: String?,
+    ): List<NetworkProtocolSuccess> {
+        if (networkType == NetworkType.UNKNOWN) return emptyList()
+        return try {
+            withTimeoutOrNull(HISTORY_READ_TIMEOUT_MS) {
+                networkProtocolHistoryProvider(networkType, ssid?.trim()?.takeIf { it.isNotEmpty() })
+            } ?: emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            adapter.log("[HISTORY] network/protocol history read failed: ${e.javaClass.simpleName}")
+            emptyList()
         }
     }
 

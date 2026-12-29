@@ -66,8 +66,10 @@ internal const val MIN_SSTP_CONTROL_HEADER_SIZE = 8
 private const val SSTP_ECHO_INTERVAL = 20_000L
 private const val PPP_ECHO_INTERVAL = 20_000L
 
+private const val INCOMING_BUFFER_MIN_BYTES = 128 * 1024
+
 internal class IncomingManager(internal val bridge: SharedBridge) {
-    private val bufferSize = bridge.sslTerminal!!.getApplicationBufferSize() + MAX_MRU + 8 // MAX_MRU + 8 for fragment
+    private val bufferSize = maxOf(bridge.sslTerminal!!.getApplicationBufferSize(), INCOMING_BUFFER_MIN_BYTES) + MAX_MRU + 8 // MAX_MRU + 8 for fragment
 
     private var jobMain: Job? = null
 

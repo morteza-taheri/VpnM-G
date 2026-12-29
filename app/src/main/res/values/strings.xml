@@ -304,7 +304,13 @@
     <string name="auto_mode_error_generic">Auto Mode failed. Tap to try again.</string>
     <string name="auto_mode_error_vpn_permission">VPN permission is required for Auto Mode. Please allow it and try again.</string>
     <string name="auto_mode_error_no_network">No network available. Turn on Wi-Fi or mobile data and try again.</string>
-    <string name="auto_mode_try_next_server">Try next server</string>
+    <string name="auto_mode_try_next_server">Other server</string>
+    <string name="auto_mode_try_next_protocol">Other protocol</string>
+    <string name="auto_mode_target_country">Target country</string>
+    <string name="auto_mode_excluded_count_badge">%1$d excluded</string>
+    <string name="auto_mode_country_excluded_warning">This country is excluded in Settings for Auto Mode.</string>
+    <string name="auto_mode_unknown_country">Unknown country</string>
+    <string name="auto_mode_status_header">Auto Connect</string>
     <string name="auto_mode_log_title">Log</string>
     <string name="auto_mode_log_copy">Copy</string>
     <string name="auto_mode_log_clear">Clear</string>
@@ -415,6 +421,12 @@
     <string name="setting_download_vpn_gate_csv">Download VPN Gate CSV</string>
     <string name="setting_exclude_russia">Exclude Russian servers</string>
     <string name="setting_exclude_russia_hint">Enabled by default. Russian servers are removed from the retained list during updates.</string>
+    <string name="setting_auto_mode_excluded_countries_title">Auto Mode excluded countries</string>
+    <string name="setting_auto_mode_excluded_countries_subtitle">Skipped automatically during Auto Connect. Servers from these countries stay visible and manually connectable in the Server List.</string>
+    <string name="setting_auto_mode_excluded_countries_add">Add country to exclude</string>
+    <string name="setting_auto_mode_excluded_countries_empty">No countries excluded in Auto Mode.</string>
+    <string name="setting_auto_mode_excluded_countries_none_left">All countries in the current server list are excluded.</string>
+    <string name="setting_auto_mode_excluded_countries_remove_cd">Remove %1$s from excluded countries</string>
     <string name="setting_download_vpn_gate_csv_hint">Also fetch the official CSV feed and merge its data. Off keeps the faster HTML-primary update.</string>
     <string name="setting_server_update_timeout_value">%1$d seconds</string>
     <string name="setting_server_update_interval_label">Server List Update Interval</string>

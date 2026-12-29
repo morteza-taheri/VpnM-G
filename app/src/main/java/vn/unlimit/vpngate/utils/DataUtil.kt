@@ -632,6 +632,27 @@ class DataUtil(context: Context?) {
         )
     }
 
+    /** ISO-2 country codes excluded from Auto Mode selection only (kept visible for manual use). */
+    fun getAutoModeExcludedCountries(): Set<String> {
+        val raw = getStringSetting(SETTING_AUTO_MODE_EXCLUDED_COUNTRIES, "").orEmpty()
+        if (raw.isBlank()) return emptySet()
+        return raw.split(',')
+            .map { it.trim().uppercase(java.util.Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toCollection(LinkedHashSet())
+    }
+
+    /** Persist the set of ISO-2 country codes excluded from Auto Mode selection. */
+    fun setAutoModeExcludedCountries(codes: Set<String>) {
+        val normalized = codes
+            .map { it.trim().uppercase(java.util.Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+            .joinToString(",")
+        setStringSetting(SETTING_AUTO_MODE_EXCLUDED_COUNTRIES, normalized)
+    }
+
     fun hasAds(): Boolean {
         // Ads have been fully removed. This always returns false.
         return false
@@ -951,6 +972,8 @@ class DataUtil(context: Context?) {
         const val SETTING_AUTO_PROTOCOL_PRIORITY_CELLULAR: String = "SETTING_AUTO_PROTOCOL_PRIORITY_CELLULAR"
         const val SETTING_AUTO_MODE_TIMEOUT_SECONDS: String = "SETTING_AUTO_MODE_TIMEOUT_SECONDS"
         const val SETTING_AUTO_MODE_COUNTRY: String = "SETTING_AUTO_MODE_COUNTRY"
+        /** Comma-separated ISO-2 country codes excluded from Auto Mode only (still visible in server list). */
+        const val SETTING_AUTO_MODE_EXCLUDED_COUNTRIES: String = "SETTING_AUTO_MODE_EXCLUDED_COUNTRIES"
 
         /**
          * Auto Mode per-protocol reconnect-attempt limit. See

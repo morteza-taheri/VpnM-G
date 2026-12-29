@@ -58,6 +58,10 @@ object AutoModeEngine {
         ensure().skipToNextServer()
     }
 
+    fun skipToNextProtocol() {
+        ensure().skipToNextProtocol()
+    }
+
     /**
      * Notify the active Auto Mode controller immediately when the user toggles
      * "Auto-Reconnect in Auto Mode". Does not initialize the engine if it has
@@ -92,10 +96,14 @@ object AutoModeEngine {
                             it == AutoModeProtocol.OPENVPN_TCP || it == AutoModeProtocol.OPENVPN_UDP
                         },
                     )
-                    filterCandidatesByCountry(
+                    val countryFiltered = filterCandidatesByCountry(
                         candidates,
                         du.getStringSetting(DataUtil.SETTING_AUTO_MODE_COUNTRY, COUNTRY_RANDOM)
                             ?: COUNTRY_RANDOM,
+                    )
+                    filterCandidatesByExcludedCountries(
+                        countryFiltered,
+                        du.getAutoModeExcludedCountries(),
                     )
                 },
                 onSuccess = { candidate, protocol ->
@@ -248,6 +256,26 @@ object AutoModeEngine {
                         runCatching {
                             app.serverHistoryDao?.wifiSsidHistoryViews(ssid)?.associateBy { it.hostName.trim() }
                         }.getOrNull().orEmpty()
+                    }
+                },
+                networkProtocolHistoryProvider = { networkType, ssid ->
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val dao = app.serverHistoryDao ?: return@runCatching emptyList()
+                            val rows = if (networkType == NetworkType.WIFI && !ssid.isNullOrBlank()) {
+                                val exact = dao.recentQualifiedSessionsForWifiSsid(ssid, 100)
+                                if (exact.isNotEmpty()) exact else dao.recentQualifiedSessionsForNetwork(networkType.name, 100)
+                            } else {
+                                dao.recentQualifiedSessionsForNetwork(networkType.name, 100)
+                            }
+                            rows.map { row ->
+                                NetworkProtocolSuccess(
+                                    hostName = row.hostName,
+                                    protocolId = row.protocol,
+                                    lastSuccessAt = row.lastSuccessAt,
+                                )
+                            }
+                        }.getOrDefault(emptyList())
                     }
                 },
                 throughputHistoryProvider = { networkType ->
@@ -474,6 +502,24 @@ object AutoModeEngine {
         val selected = selectedCountry?.trim().orEmpty()
         if (selected.isBlank() || selected.equals(COUNTRY_RANDOM, ignoreCase = true)) return candidates
         return candidates.filter { it.countryShort?.equals(selected, ignoreCase = true) == true }
+    }
+
+    /**
+     * Exclude countries from Auto Mode only. Does not modify the stored server
+     * dataset, so excluded countries remain visible and manually connectable in
+     * the Server List.
+     */
+    internal fun filterCandidatesByExcludedCountries(
+        candidates: List<AutoModeCandidate>,
+        excludedCountries: Set<String>,
+    ): List<AutoModeCandidate> {
+        if (excludedCountries.isEmpty()) return candidates
+        val normalized = excludedCountries.map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
+        if (normalized.isEmpty()) return candidates
+        return candidates.filterNot { c ->
+            val code = c.countryShort?.trim()?.uppercase().orEmpty()
+            code.isNotEmpty() && code in normalized
+        }
     }
 
     /**

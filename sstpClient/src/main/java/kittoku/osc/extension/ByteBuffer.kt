@@ -23,10 +23,15 @@ internal val ByteBuffer.capacityAfterLimit: Int
     get() = this.capacity() - this.limit()
 
 internal fun ByteBuffer.slide() {
+    val pos = this.position()
     val remaining = this.remaining()
+    if (pos == 0) {
+        this.limit(remaining)
+        return
+    }
 
     this.array().also {
-        it.copyInto(it, 0, this.position(), this.limit())
+        it.copyInto(it, 0, pos, this.limit())
     }
 
     this.position(0)

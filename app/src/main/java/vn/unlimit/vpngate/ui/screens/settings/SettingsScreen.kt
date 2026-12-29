@@ -15,6 +15,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +37,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -59,6 +64,8 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -67,6 +74,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -108,6 +116,7 @@ import vn.unlimit.vpngate.App
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.activities.DetailActivity
 import vn.unlimit.vpngate.activities.MainActivity
+import vn.unlimit.vpngate.automode.AutoModeEngine
 import vn.unlimit.vpngate.automode.AutoModeLogStore
 import vn.unlimit.vpngate.automode.AutoModeProtocol
 import vn.unlimit.vpngate.data.model.CollectorLog
@@ -116,6 +125,7 @@ import vn.unlimit.vpngate.history.WifiSsidAccess
 import vn.unlimit.vpngate.provider.BaseProvider
 import vn.unlimit.vpngate.repository.ManualCsvImport
 import vn.unlimit.vpngate.repository.ServerListUpdateScheduler
+import vn.unlimit.vpngate.ui.components.FlagImage
 import vn.unlimit.vpngate.utils.DataUtil
 import vn.unlimit.vpngate.utils.NotificationPolicy
 import vn.unlimit.vpngate.utils.DnsPresets
@@ -201,6 +211,12 @@ fun SettingsScreen(
     }
     var downloadVpnGateCsv by remember { mutableStateOf(dataUtil.getDownloadVpnGateCsv()) }
     var excludeRussia by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_EXCLUDE_RUSSIA, true)) }
+    var autoModeExcludedCountries by remember { mutableStateOf(dataUtil.getAutoModeExcludedCountries()) }
+    var availableCountries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var excludeCountryMenuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        availableCountries = withContext(Dispatchers.IO) { AutoModeEngine.availableCountries() }
+    }
     var useCustomDns by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false)) }
     // Defaults shown for the fields when nothing is stored yet. These are only
     // *applied* to the tunnel when Custom DNS is ON, so a fresh install keeps
@@ -1006,6 +1022,27 @@ fun SettingsScreen(
                             excludeRussia = it
                             dataUtil.setBooleanSetting(DataUtil.SETTING_EXCLUDE_RUSSIA, it)
                         },
+                    )
+                    SettingDivider()
+                    AutoModeExcludedCountriesRow(
+                        excludedCodes = autoModeExcludedCountries,
+                        availableCountries = availableCountries,
+                        menuExpanded = excludeCountryMenuExpanded,
+                        onMenuExpandedChange = { excludeCountryMenuExpanded = it },
+                        onAddCountry = { code ->
+                            val updated = autoModeExcludedCountries + code.uppercase()
+                            autoModeExcludedCountries = updated
+                            dataUtil.setAutoModeExcludedCountries(updated)
+                        },
+                        onRemoveCountry = { code ->
+                            val updated = autoModeExcludedCountries - code.uppercase()
+                            autoModeExcludedCountries = updated
+                            dataUtil.setAutoModeExcludedCountries(updated)
+                        },
+                        selectedAutoModeCountry = dataUtil.getStringSetting(
+                            DataUtil.SETTING_AUTO_MODE_COUNTRY,
+                            AutoModeEngine.COUNTRY_RANDOM,
+                        ),
                     )
                     SettingDivider()
                     SettingValueRow(
@@ -1992,3 +2029,211 @@ private fun ProtocolPriorityDialog(
         },
     )
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AutoModeExcludedCountriesRow(
+    excludedCodes: Set<String>,
+    availableCountries: List<Pair<String, String>>,
+    menuExpanded: Boolean,
+    onMenuExpandedChange: (Boolean) -> Unit,
+    onAddCountry: (String) -> Unit,
+    onRemoveCountry: (String) -> Unit,
+    selectedAutoModeCountry: String?,
+) {
+    val countryNameByCode = remember(availableCountries) {
+        availableCountries.associate { it.first.uppercase() to it.second }
+    }
+    val remainingCountries = remember(availableCountries, excludedCodes) {
+        availableCountries.filterNot { it.first.uppercase() in excludedCodes }
+    }
+    val sortedExcluded = remember(excludedCodes) {
+        excludedCodes.map { it.uppercase() }.sorted()
+    }
+    val selectedExcluded = !selectedAutoModeCountry.isNullOrBlank() &&
+        !selectedAutoModeCountry.equals(AutoModeEngine.COUNTRY_RANDOM, ignoreCase = true) &&
+        selectedAutoModeCountry.uppercase() in excludedCodes
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Block,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.setting_auto_mode_excluded_countries_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.setting_auto_mode_excluded_countries_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Dropdown selector to add countries from the current server list
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                onClick = { onMenuExpandedChange(true) },
+                enabled = remainingCountries.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            tint = if (remainingCountries.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (remainingCountries.isNotEmpty()) {
+                                stringResource(R.string.setting_auto_mode_excluded_countries_add)
+                            } else {
+                                stringResource(R.string.setting_auto_mode_excluded_countries_none_left)
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (remainingCountries.isNotEmpty()) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { onMenuExpandedChange(false) },
+                modifier = Modifier.fillMaxWidth(0.85f),
+            ) {
+                remainingCountries.forEach { (code, name) ->
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FlagImage(
+                                    countryCode = code,
+                                    modifier = Modifier.size(24.dp),
+                                    corner = 6.dp,
+                                )
+                                Text(
+                                    text = "$name ($code)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        onClick = {
+                            onAddCountry(code)
+                            onMenuExpandedChange(false)
+                        },
+                    )
+                }
+            }
+        }
+
+        if (sortedExcluded.isEmpty()) {
+            Text(
+                text = stringResource(R.string.setting_auto_mode_excluded_countries_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                sortedExcluded.forEach { code ->
+                    val label = countryNameByCode[code]?.let { "$it ($code)" } ?: code
+                    FilterChip(
+                        selected = true,
+                        onClick = { onRemoveCountry(code) },
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        leadingIcon = {
+                            FlagImage(
+                                countryCode = code,
+                                modifier = Modifier.size(20.dp),
+                                corner = 4.dp,
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(
+                                    R.string.setting_auto_mode_excluded_countries_remove_cd,
+                                    label,
+                                ),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        if (selectedExcluded) {
+            Text(
+                text = stringResource(R.string.auto_mode_country_excluded_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+

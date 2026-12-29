@@ -71,6 +71,8 @@ internal fun combineAutoModeState(
      */
     persistedOrigin: ConnectionOrigin? = null,
     persistedServerKey: String? = null,
+    externalCountryShort: String? = null,
+    externalCountryLong: String? = null,
 ): AutoModeDisplayState {
     if (modeState is AutoModeState.Connected) {
         return AutoModeDisplayState(modeState, tunnelStatus, modeState, true, false)
@@ -79,15 +81,6 @@ internal fun combineAutoModeState(
         return AutoModeDisplayState(modeState, tunnelStatus, modeState, true, false)
     }
 
-    // BLOCK v1.0.75 (D-3): an external tunnel is displayed with its REAL
-    // identity from GlobalVpnTracker — host, IP, and the protocol ONLY when the
-    // tracker names one concrete transport (never a fabricated placeholder).
-    //
-    // BLOCK v1.0.77 (REQ-ORIGIN-001): the origin is normally MANUAL (the app did
-    // not start this tunnel), but if the process was restarted while a tunnel
-    // the APP established stayed up, the persisted record proves the app did
-    // start it — and then the honest label is Auto Connect / Auto Reconnect, not
-    // Manual. The record is trusted only for the tunnel it names.
     val resolvedOrigin = persistedOriginFor(
         origin = persistedOrigin,
         serverKey = persistedServerKey,
@@ -102,6 +95,8 @@ internal fun combineAutoModeState(
             speed = 0L,
             ping = 0,
             origin = resolvedOrigin,
+            countryShort = externalCountryShort,
+            countryLong = externalCountryLong,
         )
         VpnConnectionStatus.CONNECTING -> AutoModeState.Connecting(
             hostname = externalHost,
@@ -112,6 +107,8 @@ internal fun combineAutoModeState(
             attempt = 0,
             total = 0,
             origin = resolvedOrigin,
+            countryShort = externalCountryShort,
+            countryLong = externalCountryLong,
         )
         else -> null
     }
@@ -170,6 +167,9 @@ internal fun persistedOriginFor(
 internal fun tryNextEnabled(display: AutoModeState): Boolean =
     display !is AutoModeState.Disconnected
 
+internal fun tryNextProtocolEnabled(display: AutoModeState): Boolean =
+    display is AutoModeState.Connecting || display is AutoModeState.Connected
+
 /**
  * Thin bridge between [AutoModeEngine] and the Auto Mode screen.
  * The engine is a process-wide singleton so the run survives
@@ -201,17 +201,36 @@ class AutoModeViewModel(application: Application) : AndroidViewModel(application
                 AutoModeEngine.stateFlow,
                 GlobalVpnTracker.vpnState,
             ) { modeState, global ->
+                val matchedConn = run {
+                    val last = dataUtil.lastVPNConnection
+                    val ip = global.serverIp?.trim().orEmpty()
+                    val host = global.serverHost?.trim().orEmpty()
+                    val matchesLast = last != null && (
+                        (ip.isNotEmpty() && last.ip == ip) ||
+                            (host.isNotEmpty() && last.hostName.equals(host, ignoreCase = true))
+                        )
+                    if (matchesLast) last else {
+                        val list = dataUtil.connectionsCache
+                        if (list != null) {
+                            (0 until list.size()).asSequence()
+                                .mapNotNull { list.get(it) }
+                                .firstOrNull { conn ->
+                                    (ip.isNotEmpty() && conn.ip == ip) ||
+                                        (host.isNotEmpty() && conn.hostName.equals(host, ignoreCase = true))
+                                }
+                        } else null
+                    }
+                }
                 combineAutoModeState(
                     modeState,
                     global.status,
                     externalHost = global.serverHost,
                     externalIp = global.serverIp,
                     externalProtocolId = global.protocol,
-                    // BLOCK v1.0.77 (REQ-ORIGIN-001): read at combine time, so a
-                    // process restart with a live tunnel still answers "why is
-                    // the tunnel up" with the truth.
                     persistedOrigin = dataUtil.getLastConnectionOrigin(),
                     persistedServerKey = dataUtil.getLastConnectionServerKey(),
+                    externalCountryShort = matchedConn?.countryShort,
+                    externalCountryLong = matchedConn?.countryLong,
                 )
             }
                 .collectLatest { _displayState.value = it }
@@ -226,10 +245,15 @@ class AutoModeViewModel(application: Application) : AndroidViewModel(application
         dataUtil.setStringSetting(DataUtil.SETTING_AUTO_MODE_COUNTRY, countryCode)
     }
 
+    fun autoModeExcludedCountries(): Set<String> = dataUtil.getAutoModeExcludedCountries()
+
     fun onButtonPressed() = AutoModeEngine.onButtonPressed()
 
-    /** Try next server button: skip the in-flight attempt. */
+    /** Try next server button: skip to a different server. */
     fun tryNextServer() = AutoModeEngine.skipToNextServer()
+
+    /** Try another protocol button: switch to another supported protocol on the same server. */
+    fun tryNextProtocol() = AutoModeEngine.skipToNextProtocol()
 
     /**
      * AUTOCONNECT-DEVICE-BUGS-FIX (BUG-1): tear down a tunnel that no Auto Mode

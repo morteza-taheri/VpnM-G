@@ -477,30 +477,12 @@ fun HomeScreen(
                             } else {
                                 TopAppBar(
                                     title = {
-                                        val updatedFormatted = if (lastUpdatedTime > 0L) {
-                                            DateTimeFormatterUtil.formatLastUpdated(lastUpdatedTime)
-                                        } else ""
-                                        val subtitleText = when {
-                                            isLoading && discoveryStage.isNotBlank() -> discoveryStage
-                                            updatedFormatted.isNotEmpty() ->
-                                                stringResource(R.string.server_list_last_updated, updatedFormatted)
-                                            else -> stringResource(R.string.server_list_never_updated)
-                                        }
-                                        Column {
-                                            Text(
-                                                text = stringResource(R.string.home),
-                                                style = if (metrics.isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = subtitleText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Text(
+                                            text = stringResource(R.string.home),
+                                            style = if (metrics.isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     },
                                     actions = {
                                         val actionBtnSize = if (metrics.isCompactWidth) 38.dp else 46.dp
@@ -596,6 +578,39 @@ fun HomeScreen(
                                         containerColor = MaterialTheme.colorScheme.background,
                                     ),
                                 )
+                                val updatedFormatted = if (lastUpdatedTime > 0L) {
+                                    DateTimeFormatterUtil.formatLastUpdated(lastUpdatedTime)
+                                } else ""
+                                val subtitleText = when {
+                                    isLoading && discoveryStage.isNotBlank() -> discoveryStage
+                                    updatedFormatted.isNotEmpty() ->
+                                        stringResource(R.string.server_list_last_updated, updatedFormatted)
+                                    else -> stringResource(R.string.server_list_never_updated)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                                        .padding(bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
 
                             // Compact active sort / filter strip
