@@ -307,6 +307,14 @@ private class FakeEmergencySourceDao(
     override suspend fun deleteByUrl(url: String) {
         rows.removeAll { it.url == url }
     }
+
+    override suspend fun insertAll(items: List<EmergencySourceConfigEntity>) {
+        items.forEach { upsert(it) }
+    }
+
+    override suspend fun deleteAll() {
+        rows.clear()
+    }
 }
 
 /**

@@ -89,6 +89,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -346,6 +348,7 @@ fun SettingsScreen(
     var showPurgeServersConfirm by remember { mutableStateOf(false) }
     var showServerUpdateIntervalPicker by remember { mutableStateOf(false) }
     var showServerUpdateTimeoutPicker by remember { mutableStateOf(false) }
+    var settingsReloadKey by remember { mutableIntStateOf(0) }
 
     val serverUpdateIntervalOptions = remember { dataUtil.serverListUpdateIntervalOptions }
     val serverUpdateIntervalLabels = serverUpdateIntervalOptions.map { hours ->
@@ -577,25 +580,27 @@ fun SettingsScreen(
                         },
                     )
                     SettingDivider()
-                    SoftEtherSettingsSection(
-                        dataUtil = dataUtil,
-                        onFeedback = { message ->
-                            scope.launch { snackbarHostState.showSnackbar(message) }
-                        },
-                    )
-                    SettingDivider()
-                    SstpSettingsSection(
-                        onFeedback = { message ->
-                            scope.launch { snackbarHostState.showSnackbar(message) }
-                        },
-                    )
-                    SettingDivider()
-                    OpenVpnSettingsSection(
-                        dataUtil = dataUtil,
-                        onFeedback = { message ->
-                            scope.launch { snackbarHostState.showSnackbar(message) }
-                        },
-                    )
+                    key(settingsReloadKey) {
+                        SoftEtherSettingsSection(
+                            dataUtil = dataUtil,
+                            onFeedback = { message ->
+                                scope.launch { snackbarHostState.showSnackbar(message) }
+                            },
+                        )
+                        SettingDivider()
+                        SstpSettingsSection(
+                            onFeedback = { message ->
+                                scope.launch { snackbarHostState.showSnackbar(message) }
+                            },
+                        )
+                        SettingDivider()
+                        OpenVpnSettingsSection(
+                            dataUtil = dataUtil,
+                            onFeedback = { message ->
+                                scope.launch { snackbarHostState.showSnackbar(message) }
+                            },
+                        )
+                    }
                     SettingDivider()
                     SettingActionRow(
                         title = stringResource(R.string.setting_excluded_apps_label),
@@ -1448,6 +1453,54 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            // ---------------- 5b. Full-App Backup & Restore
+            item {
+                BackupSettingsSection(
+                    onFeedback = { message ->
+                        scope.launch { snackbarHostState.showSnackbar(message) }
+                    },
+                    onRestoreCompleted = {
+                        notifySpeed = dataUtil.getBooleanSetting(DataUtil.SETTING_NOTIFY_SPEED, DataUtil.DEFAULT_NOTIFY_SPEED)
+                        notifyDisconnectErrors = dataUtil.getDisconnectNotificationsEnabled()
+                        notifyAutoModeProgress = dataUtil.getBooleanSetting(
+                            DataUtil.SETTING_NOTIFY_AUTO_MODE_PROGRESS,
+                            DataUtil.DEFAULT_NOTIFY_AUTO_MODE_PROGRESS,
+                        )
+                        downloadVpnGateCsv = dataUtil.getDownloadVpnGateCsv()
+                        excludeRussia = dataUtil.getBooleanSetting(DataUtil.SETTING_EXCLUDE_RUSSIA, true)
+                        autoModeExcludedCountries = dataUtil.getAutoModeExcludedCountries()
+                        useCustomDns = dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false)
+                        dns1 = dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, DnsPresets.DEFAULT.primary) ?: ""
+                        dns2 = dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, DnsPresets.DEFAULT.secondary) ?: ""
+                        dnsPresetId = DnsPresets.idFor(dns1, dns2)
+                        useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+                        splitRoutingEnabled = dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true)
+                        splitRoutingCidrs = dataUtil.getStringSetting(DataUtil.SETTING_SPLIT_ROUTING_BYPASS_CIDRS, "") ?: ""
+                        useIranIpSource = dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true)
+                        startupScreenIndex = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0).coerceIn(0, 2)
+                        themeIndex = dataUtil.getIntSetting(DataUtil.SETTING_THEME, 2).coerceIn(0, 2)
+                        languageIndex = when (AppCompatDelegate.getApplicationLocales().toLanguageTags()) {
+                            "fa" -> 2
+                            "en" -> 1
+                            else -> 0
+                        }
+                        developerMode = dataUtil.getDeveloperMode()
+                        recordWifiSsid = WifiSsidAccess.isEnabled(context) && WifiSsidAccess.hasPermission(context)
+                        excludedAppsCount = excludeAppsManager.getExcludedAppsCount()
+                        autoTimeout = dataUtil.getAutoModeTimeoutSeconds()
+                        autoMaxAttempts = dataUtil.getAutoMaxAttemptsPerServer()
+                        serverUpdateInterval = dataUtil.getServerListUpdateIntervalHours()
+                        serverUpdateTimeout = dataUtil.getServerListUpdateTimeoutSeconds()
+                        serverListCap = dataUtil.getServerListCap()
+                        connectionListViewModel.refreshImportedServers()
+                        scope.launch {
+                            availableCountries = withContext(Dispatchers.IO) { AutoModeEngine.availableCountries() }
+                        }
+                        settingsReloadKey++
+                    },
+                )
             }
 
             // ---------------- 6. Storage & Maintenance

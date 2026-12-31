@@ -417,6 +417,72 @@ interface ServerHistoryDao {
         markSeen(hostNames, marker)
         incrementMissedRefresh(marker)
     }
+
+    // ---------------------------------------------------------------------
+    // Full backup export / restore helpers.
+    // ---------------------------------------------------------------------
+
+    @Query("SELECT * FROM server_history_summary")
+    fun allSummaries(): List<ServerHistorySummary>
+
+    @Query("SELECT * FROM server_history_protocol")
+    fun allProtocolSummaries(): List<ServerProtocolSummary>
+
+    @Query("SELECT * FROM server_history_event ORDER BY createdAt ASC, id ASC")
+    fun allEvents(): List<ServerHistoryEvent>
+
+    @Query("SELECT * FROM server_performance_summary")
+    fun allPerformanceSummaries(): List<ServerPerformanceSummary>
+
+    @Query("SELECT * FROM server_history_wifi_ssid")
+    fun allWifiSsidSummaries(): List<ServerHistoryWifiSsidSummary>
+
+    @Query("DELETE FROM server_history_summary")
+    fun clearSummaries()
+
+    @Query("DELETE FROM server_history_protocol")
+    fun clearProtocolSummaries()
+
+    @Query("DELETE FROM server_history_event")
+    fun clearEvents()
+
+    @Query("DELETE FROM server_performance_summary")
+    fun clearPerformanceSummaries()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertSummaries(rows: List<ServerHistorySummary>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertProtocolSummaries(rows: List<ServerProtocolSummary>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertEvents(rows: List<ServerHistoryEvent>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertPerformanceSummaries(rows: List<ServerPerformanceSummary>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertWifiSsidSummaries(rows: List<ServerHistoryWifiSsidSummary>)
+
+    @Transaction
+    fun replaceAllHistory(
+        summaries: List<ServerHistorySummary>,
+        protocols: List<ServerProtocolSummary>,
+        events: List<ServerHistoryEvent>,
+        performance: List<ServerPerformanceSummary>,
+        wifiSsids: List<ServerHistoryWifiSsidSummary>,
+    ) {
+        clearSummaries()
+        clearProtocolSummaries()
+        clearEvents()
+        clearPerformanceSummaries()
+        clearWifiSsidSummaries()
+        if (summaries.isNotEmpty()) insertSummaries(summaries)
+        if (protocols.isNotEmpty()) insertProtocolSummaries(protocols)
+        if (events.isNotEmpty()) insertEvents(events)
+        if (performance.isNotEmpty()) insertPerformanceSummaries(performance)
+        if (wifiSsids.isNotEmpty()) insertWifiSsidSummaries(wifiSsids)
+    }
 }
 
 /** Narrow read model for recent traffic-qualified (host, protocol) successes on a network source. */
