@@ -454,15 +454,21 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 val useUdp = dataUtil.getBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, false)
                 if (isCurrent && checkStatus()) {
                     stopVpn()
-                    Handler(mainLooper).postDelayed({ handleConnection(useUdp) }, 500)
+                    uiHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed) handleConnection(useUdp)
+                    }, 500)
                     vpnRestarted = true
                 } else if (isSSTPConnected) {
                     startVpnSSTPService(ACTION_VPN_DISCONNECT)
-                    Handler(mainLooper).postDelayed({ connectSSTPVPN() }, 500)
+                    uiHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed) connectSSTPVPN()
+                    }, 500)
                     vpnRestarted = true
                 } else if (isSoftEtherConnected || isSoftEtherConnecting) {
                     disconnectSoftEther()
-                    Handler(mainLooper).postDelayed({ startSoftEtherConnection(!useUdp) }, 500)
+                    uiHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed) startSoftEtherConnection(!useUdp)
+                    }, 500)
                     vpnRestarted = true
                 }
                 if (vpnRestarted) {
@@ -483,7 +489,19 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         }
     }
 
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var isServiceBound = false
+    private val bindOpenVpnRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && !isServiceBound) {
+            val intent = Intent(this, OpenVPNService::class.java)
+            NotificationPolicy.applyNotificationPreferences(dataUtil, this)
+            intent.action = OpenVPNService.START_SERVICE
+            isServiceBound = bindService(intent, mConnection, BIND_AUTO_CREATE)
+        }
+    }
+
     public override fun onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
         VpnStatus.removeStateListener(this)
         VpnStatus.removeByteCountListener(this)
@@ -640,12 +658,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         SoftEtherVpnService.addTrafficListener(softEtherTrafficListener)
         SstpVpnService.addTrafficListener(sstpTrafficListener)
         try {
-            Handler(Looper.getMainLooper()).postDelayed({
-                val intent = Intent(this, OpenVPNService::class.java)
-                NotificationPolicy.applyNotificationPreferences(dataUtil, this)
-                intent.action = OpenVPNService.START_SERVICE
-                bindService(intent, mConnection, BIND_AUTO_CREATE)
-            }, 300)
+            uiHandler.removeCallbacks(bindOpenVpnRunnable)
+            uiHandler.postDelayed(bindOpenVpnRunnable, 300)
             update { it.copy(isImportToOpenVPN = App.isImportToOpenVPN) }
         } catch (e: Exception) {
             Log.e(TAG, "onResume error", e)
@@ -653,13 +667,17 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     }
 
     public override fun onPause() {
+        uiHandler.removeCallbacksAndMessages(null)
         try {
             super.onPause()
             SoftEtherVpnService.removeStateListener(softEtherStateListener)
             SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
             SstpVpnService.removeTrafficListener(sstpTrafficListener)
             TotalTraffic.saveTotal(this)
-            unbindService(mConnection)
+            if (isServiceBound) {
+                unbindService(mConnection)
+                isServiceBound = false
+            }
         } catch (e: Exception) {
             Log.e(TAG, "onPause error", e)
         }
@@ -785,8 +803,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             getString(R.string.saved_ovpn_file_in, "Download/$fileName"),
             Toast.LENGTH_LONG,
         ).show()
-        val handler = Handler(Looper.getMainLooper())
-        handler.postDelayed({
+        uiHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
             val packageManager = packageManager
             val intent = packageManager.getLaunchIntentForPackage("net.openvpn.openvpn")
             if (intent != null) {
@@ -822,14 +840,17 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         if (checkStatus()) {
             stopVpn()
             update { it.copy(showCheckIp = false) }
-            Handler(Looper.getMainLooper()).postDelayed(
-                { prepareVpn(useUdp) },
+            uiHandler.postDelayed(
+                { if (!isFinishing && !isDestroyed) prepareVpn(useUdp) },
                 delayMs,
             )
         } else {
             if (needDelay) {
                 update { it.copy(showCheckIp = false) }
-                Handler(Looper.getMainLooper()).postDelayed({ prepareVpn(useUdp) }, delayMs)
+                uiHandler.postDelayed(
+                    { if (!isFinishing && !isDestroyed) prepareVpn(useUdp) },
+                    delayMs,
+                )
             } else {
                 prepareVpn(useUdp)
             }
@@ -1016,7 +1037,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             else -> 0L
         }
         if (delayMs > 0L) {
-            Handler(mainLooper).postDelayed({
+            uiHandler.postDelayed({
                 if (!isFinishing && !isDestroyed) {
                     startVpnSSTPService(ACTION_VPN_CONNECT)
                 }
@@ -1066,7 +1087,11 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         if (isSSTPConnected && sstpHostName != mVpnGateConnection!!.calculateHostName) {
             startVpnSSTPService(ACTION_VPN_DISCONNECT)
             update { it.copy(showCheckIp = false) }
-            Handler(mainLooper).postDelayed({ this.connectSSTPVPN() }, 100)
+            uiHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    this.connectSSTPVPN()
+                }
+            }, 100)
         } else if (!isSSTPConnected && !isConnecting) {
             dataUtil.lastVPNConnection = mVpnGateConnection
             startSSTPVPN()
@@ -1535,7 +1560,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         val timeSinceDisconnect = System.currentTimeMillis() - lastDisconnectTime
         if (timeSinceDisconnect < disconnectCooldownMS) {
             Log.d(TAG, "Waiting for cooldown period: ${disconnectCooldownMS - timeSinceDisconnect}ms remaining")
-            Handler(mainLooper).postDelayed({
+            uiHandler.postDelayed({
                 if (!isFinishing && !isDestroyed) {
                     continueSoftEtherConnection(useTcp)
                 }

@@ -212,8 +212,6 @@ class App : Application() {
             wifiSsidEnabled = { vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this) },
         )
 
-        // Initialize default excluded apps
-        initializeDefaultExcludedApps()
         instance = this
         dataUtil = DataUtil(this)
 
@@ -294,6 +292,7 @@ class App : Application() {
         // wiring.
         appScope.launch {
             runCatching {
+                initializeDefaultExcludedApps()
                 ExcludedAppsSeeder.runIfNeeded(this@App)
             }.onFailure { logW("Default excluded apps seed failed", it) }
         }

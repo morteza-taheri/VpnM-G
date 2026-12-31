@@ -60,7 +60,16 @@ object AutoModeModuleLogTap :
     @Volatile
     private var logcatRunning = false
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var attached = false
+
+    private val pauseListener: (Boolean) -> Unit = { isPaused ->
+        if (isPaused) {
+            stopLogcatTap()
+        } else if (attached) {
+            startLogcatTap()
+        }
+    }
 
     private val sstpStateListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -71,17 +80,20 @@ object AutoModeModuleLogTap :
         }
 
     fun attach(context: Context) {
-        if (prefs != null) return
+        if (attached) return
+        attached = true
         prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
         prefs?.registerOnSharedPreferenceChangeListener(sstpStateListener)
         SoftEtherVpnService.addStateListener(this)
         VpnStatus.addLogListener(this)
         VpnStatus.addStateListener(this)
-        startLogcatTap()
-        Log.d(TAG, "Module log tap attached")
+        AutoModeLogStore.addPauseListener(pauseListener)
+        Log.d(TAG, "Module log tap attached (paused=${AutoModeLogStore.isPaused.value})")
     }
 
     fun detach() {
+        attached = false
+        AutoModeLogStore.removePauseListener(pauseListener)
         prefs?.unregisterOnSharedPreferenceChangeListener(sstpStateListener)
         prefs = null
         SoftEtherVpnService.removeStateListener(this)

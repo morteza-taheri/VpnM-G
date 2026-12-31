@@ -670,6 +670,8 @@ fun countryCodeToEmoji(countryCode: String?): String {
     return String(Character.toChars(firstCodePoint)) + String(Character.toChars(secondCodePoint))
 }
 
+private val failedFlagUrls = java.util.Collections.synchronizedSet(HashSet<String>())
+
 /** Flag loaded with Coil, with subtle border and instantaneous native emoji fallback. */
 @Composable
 fun FlagImage(
@@ -680,7 +682,9 @@ fun FlagImage(
 ) {
     val derivedCode = countryCode ?: url?.substringAfterLast('/')?.substringBefore('.')?.takeIf { it.length == 2 }
     val emoji = remember(derivedCode) { countryCodeToEmoji(derivedCode) }
-    var imageFailed by remember(url) { mutableStateOf(false) }
+    var imageFailed by remember(url) {
+        mutableStateOf(!url.isNullOrBlank() && url in failedFlagUrls)
+    }
 
     Box(
         modifier = modifier
@@ -695,7 +699,13 @@ fun FlagImage(
                 contentDescription = derivedCode,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                onError = { imageFailed = true },
+                onError = {
+                    if (failedFlagUrls.size > 512) {
+                        failedFlagUrls.clear()
+                    }
+                    failedFlagUrls.add(url)
+                    imageFailed = true
+                },
             )
         }
         if (url.isNullOrBlank() || imageFailed) {

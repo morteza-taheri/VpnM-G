@@ -95,6 +95,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -140,21 +141,11 @@ fun HomeScreen(
     val app = context.applicationContext as App
     val dataUtil = remember { app.dataUtil!! }
     val scope = rememberCoroutineScope()
-    var updateManifest by remember { mutableStateOf<vn.unlimit.vpngate.update.AppUpdateManifest?>(null) }
-    var updateCheckBusy by remember { mutableStateOf(false) }
+    val updateManifest by connectionListViewModel.appUpdateManifest.collectAsStateWithLifecycle()
 
-    // Check once when Home is first shown. The existing About action remains
-    // the always-available manual check; this banner is only shown for a newer build.
+    // Check at most once per ViewModel lifetime instead of re-checking on every tab switch.
     LaunchedEffect(Unit) {
-        if (!updateCheckBusy && updateManifest == null) {
-            updateCheckBusy = true
-            try {
-                val decision = withContext(Dispatchers.IO) { AppUpdateChecker().check() }
-                updateManifest = (decision as? AppUpdateDecision.UpdateAvailable)?.manifest
-            } finally {
-                updateCheckBusy = false
-            }
-        }
+        connectionListViewModel.checkAppUpdateOnce()
     }
 
     // ----- State (formerly MainActivity menu state + HomeFragment fields)
@@ -179,8 +170,8 @@ fun HomeScreen(
     var contentVisible by remember { mutableStateOf(false) }
 
     // ----- Server the app is dialing / already bound to (list highlight)
-    val autoState by AutoModeEngine.stateFlow.collectAsState()
-    val globalVpnState by GlobalVpnTracker.vpnState.collectAsState()
+    val autoState by AutoModeEngine.stateFlow.collectAsStateWithLifecycle()
+    val globalVpnState by GlobalVpnTracker.vpnState.collectAsStateWithLifecycle()
     val activeServer = remember(autoState, globalVpnState) {
         activeServerOf(autoState, globalVpnState) { dataUtil.lastVPNConnection }
     }
@@ -209,26 +200,21 @@ fun HomeScreen(
         val searching = searchState.isSearching
         searchState.startRefresh(scope) {
             val (result, emptyRes) = withContext(Dispatchers.IO) {
-            val base = connectionListViewModel.vpnGateConnectionList.value
-            // The shared model remembers the last keyword, and advancedFilter()
-            // rebuilds its SQL from it, so drop it before the base query:
-            // otherwise a cleared or abandoned search keeps constraining the list.
-            base?.clearKeyword()
-            var result = base?.advancedFilter(currentFilter)
-            if (query.isNotEmpty()) {
-                result = result?.filter(query)
-            }
-            if (result != null && currentSort.isNotEmpty()) {
-                result.sort(currentSort, currentSortType)
-            }
-            val size = result?.size() ?: 0
-            val emptyRes = when {
-                size == 0 && searching && query.isNotEmpty() -> R.string.empty_search_result
-                size == 0 && currentFilter != null -> R.string.empty_filter_result
-                size == 0 -> R.string.no_server_available
-                else -> null
-            }
-            result to emptyRes
+                val base = connectionListViewModel.vpnGateConnectionList.value
+                val result = base?.queryFilteredAndSorted(
+                    filter = currentFilter,
+                    keyword = query,
+                    sortProperty = currentSort,
+                    sortType = currentSortType,
+                )
+                val size = result?.size() ?: 0
+                val emptyRes = when {
+                    size == 0 && searching && query.isNotEmpty() -> R.string.empty_search_result
+                    size == 0 && currentFilter != null -> R.string.empty_filter_result
+                    size == 0 -> R.string.no_server_available
+                    else -> null
+                }
+                result to emptyRes
             }
             applyView(result, emptyRes)
         }
@@ -300,7 +286,9 @@ fun HomeScreen(
     }
     LaunchedEffect(isErrorVm) {
         if (isErrorVm) {
-            val hasData = (searchState.rowCount > 0) || (dataUtil.connectionsCache?.size() ?: 0) > 0
+            val vmListSize = connectionListViewModel.vpnGateConnectionList.value?.size() ?: 0
+            val hasData = (searchState.rowCount > 0) || vmListSize > 0 ||
+                withContext(Dispatchers.IO) { (dataUtil.connectionsCache?.size() ?: 0) > 0 }
             if (!hasData) {
                 isError = true
                 contentVisible = false
@@ -319,8 +307,8 @@ fun HomeScreen(
     // CopyDebugSheets); no new snackbar host is introduced.
     val refreshNotice by connectionListViewModel.refreshNotice.observeAsState()
     val discoveryStage by connectionListViewModel.sourceDiscoveryStage.observeAsState("")
-    val profileRows by connectionListViewModel.openVpnProfileRows.collectAsState()
-    val profileBatch by connectionListViewModel.openVpnProfileBatch.collectAsState()
+    val profileRows by connectionListViewModel.openVpnProfileRows.collectAsStateWithLifecycle()
+    val profileBatch by connectionListViewModel.openVpnProfileBatch.collectAsStateWithLifecycle()
     LaunchedEffect(refreshNotice) {
         val message = refreshNotice ?: return@LaunchedEffect
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -328,14 +316,20 @@ fun HomeScreen(
         // refresh that finished minutes ago.
         connectionListViewModel.clearRefreshNotice()
     }
-    // Initial load: show what is stored. Opening the screen is not a request
-    // to refresh it — a populated list is displayed as-is, and freshness stays
-    // with the Update button and ServerListUpdateScheduler, which downloads
-    // only when an update is actually due. A list with nothing stored has
-    // nothing to show, so it loads.
+    // Initial load: reuse the ViewModel's loaded dataset whenever present so
+    // switching bottom-nav tabs does not re-read the entire database from Room.
     LaunchedEffect(Unit) {
-        val cached = withContext(Dispatchers.IO) { dataUtil.connectionsCache }
-        val cachedCount = cached?.size() ?: 0
+        val existing = connectionListViewModel.vpnGateConnectionList.value
+        val cachedCount = if (existing != null && existing.size() > 0) {
+            existing.size()
+        } else {
+            val cached = withContext(Dispatchers.IO) { dataUtil.connectionsCache }
+            val count = cached?.size() ?: 0
+            if (count > 0 && connectionListViewModel.vpnGateConnectionList.value == null) {
+                connectionListViewModel.vpnGateConnectionList.value = cached
+            }
+            count
+        }
         if (cachedCount > 0) {
             contentVisible = true
             refreshView()
@@ -757,44 +751,35 @@ fun HomeScreen(
                     },
                 ) { padding ->
                     val baseItems = remember(searchState.rows) { searchState.rows ?: emptyList() }
-                    // BLOCK v1.0.81: the quick reachability test was removed on
-                    // operator request, so there is no results snapshot, no
-                    // "only reachable" filter and no REACHABILITY ordering to
-                    // apply here — the list is exactly the filtered, sorted rows.
-                    val serverItems = remember(
-                        baseItems,
-                        sortProperty,
-                        sortType,
-                        activeFilter,
-                        pinnedKey,
-                    ) {
-                        var items = baseItems
-                        // BLOCK v1.0.81: favourites float to the top. This runs
-                        // AFTER the user's filter+sort and BEFORE the pin, and it
-                        // is a STABLE sort on one boolean, so the chosen sort order
-                        // is preserved inside each group (starred first, everything
-                        // else exactly as it was). Reading the snapshot here also
-                        // makes the list repaint the moment a star is tapped.
-                        val favouriteSnapshot = vn.unlimit.vpngate.favourites
-                            .FavouriteServers.snapshot()
-                        // BLOCK v1.0.82: the favourites-only filter. Applied before
-                        // the ordering so a starred row is both the only thing shown
-                        // and the first thing shown.
-                        if (activeFilter?.isFavouriteOnly == true) {
-                            items = items.filter { it.hostName?.trim() in favouriteSnapshot }
-                        }
-                        if (favouriteSnapshot.isNotEmpty()) {
-                            items = items.sortedByDescending {
-                                it.hostName?.trim() in favouriteSnapshot
+                    val favouriteSnapshot = vn.unlimit.vpngate.favourites
+                        .FavouriteServers.snapshot()
+                    val needsTransform = activeFilter?.isFavouriteOnly == true ||
+                        favouriteSnapshot.isNotEmpty() ||
+                        pinnedKey != null
+                    var transformedItems by remember { mutableStateOf(baseItems) }
+                    LaunchedEffect(baseItems, activeFilter, pinnedKey, favouriteSnapshot, needsTransform) {
+                        if (!needsTransform || baseItems.isEmpty()) {
+                            transformedItems = baseItems
+                        } else {
+                            transformedItems = withContext(Dispatchers.Default) {
+                                var items = baseItems
+                                if (activeFilter?.isFavouriteOnly == true) {
+                                    items = items.filter { it.hostName?.trim() in favouriteSnapshot }
+                                }
+                                if (favouriteSnapshot.isNotEmpty()) {
+                                    items = items.sortedByDescending {
+                                        it.hostName?.trim() in favouriteSnapshot
+                                    }
+                                }
+                                ServerListPinning.pin(
+                                    items,
+                                    { ServerListPinning.identityOf(it) },
+                                    pinnedKey,
+                                )
                             }
                         }
-                        // v1.0.54 (§1.6.48) PART 3: pinning runs LAST, after the
-                        // user's filter and sort, so the frozen row survives both
-                        // — and so it can never influence Auto Connect's own
-                        // ordering, which was decided elsewhere. It is a move,
-                        // not a copy, so the row cannot appear twice.
-                        ServerListPinning.pin(items, { ServerListPinning.identityOf(it) }, pinnedKey)
                     }
+                    val serverItems = if (!needsTransform) baseItems else transformedItems
                     // Resolve favourites-only empty state cleanly instead of the
                     // retired reachability message.
                     val emptyResForView = emptyMessageRes ?: if (
@@ -1218,6 +1203,7 @@ fun HomeScreen(
                                     key = { conn ->
                                         "${conn.calculateHostName}#${conn.ip}#${conn.tcpPort}#${conn.udpPort}#${conn.countryLong}"
                                     },
+                                    contentType = { "server_card" },
                                 ) { conn ->
                                     ServerCard(
                                         connection = conn,

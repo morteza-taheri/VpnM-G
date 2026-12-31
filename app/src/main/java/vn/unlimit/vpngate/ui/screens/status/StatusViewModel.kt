@@ -131,6 +131,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     private lateinit var prefs: SharedPreferences
     private lateinit var prefsListener: SharedPreferences.OnSharedPreferenceChangeListener
     private lateinit var excludeAppsManager: vn.unlimit.vpngate.utils.ExcludeAppsManager
+    private var isStarted = false
+    private var isServiceBound = false
 
     // Results of the ActivityResult launchers — surfaced back to the screen
     // via the activity, which forwards here.
@@ -197,12 +199,16 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         })
-        initSSTP()
-        bindData()
-        excludeAppsManager.updateExcludeAppsButtonText { text ->
-            // Count is embedded in the localized text; also expose the raw count.
+        excludeAppsManager.updateExcludeAppsButtonText { _ ->
             update { it.copy(excludedAppsCount = excludeAppsManager.getExcludedAppsCount()) }
         }
+        if (isStarted) {
+            bindData()
+            return
+        }
+        isStarted = true
+        initSSTP()
+        bindData()
         registerListeners()
         bindService()
 
@@ -231,17 +237,23 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        handler.removeCallbacksAndMessages(null)
         try {
-            VpnStatus.removeStateListener(stateListener)
-            VpnStatus.removeByteCountListener(byteCountListener)
-            SoftEtherVpnService.removeStateListener(softEtherStateListener)
-            SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
-            SstpVpnService.removeTrafficListener(sstpTrafficListener)
-            if (this::prefs.isInitialized) {
-                prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+            if (isStarted) {
+                VpnStatus.removeStateListener(stateListener)
+                VpnStatus.removeByteCountListener(byteCountListener)
+                SoftEtherVpnService.removeStateListener(softEtherStateListener)
+                SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
+                SstpVpnService.removeTrafficListener(sstpTrafficListener)
+                if (this::prefs.isInitialized) {
+                    prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+                }
             }
             TotalTraffic.saveTotal(appContext)
-            appContext.unbindService(mConnection)
+            if (isServiceBound) {
+                appContext.unbindService(mConnection)
+                isServiceBound = false
+            }
         } catch (e: Exception) {
             Log.e(TAG, "onCleared cleanup error", e)
         }
@@ -249,6 +261,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onResumeActivity() {
+        if (isServiceBound) return
         try {
             val intent = Intent(appContext, OpenVPNService::class.java)
             OpenVPNService.mDisplaySpeed =
@@ -258,7 +271,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             SstpVpnService.mDisplaySpeed =
                 dataUtil.getBooleanSetting(DataUtil.SETTING_NOTIFY_SPEED, DataUtil.DEFAULT_NOTIFY_SPEED)
             intent.action = OpenVPNService.START_SERVICE
-            appContext.bindService(intent, mConnection, Context.BIND_AUTO_CREATE)
+            isServiceBound = appContext.bindService(intent, mConnection, Context.BIND_AUTO_CREATE)
         } catch (ex: Exception) {
             ex.printStackTrace()
         }
@@ -267,7 +280,10 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     fun onPauseActivity() {
         try {
             TotalTraffic.saveTotal(appContext)
-            appContext.unbindService(mConnection)
+            if (isServiceBound) {
+                appContext.unbindService(mConnection)
+                isServiceBound = false
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }

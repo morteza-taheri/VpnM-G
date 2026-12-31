@@ -5,8 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import vn.unlimit.vpngate.App
 import vn.unlimit.vpngate.automode.AutoModeEngine
@@ -201,25 +203,33 @@ class AutoModeViewModel(application: Application) : AndroidViewModel(application
                 AutoModeEngine.stateFlow,
                 GlobalVpnTracker.vpnState,
             ) { modeState, global ->
-                val matchedConn = run {
-                    val last = dataUtil.lastVPNConnection
-                    val ip = global.serverIp?.trim().orEmpty()
-                    val host = global.serverHost?.trim().orEmpty()
-                    val matchesLast = last != null && (
-                        (ip.isNotEmpty() && last.ip == ip) ||
-                            (host.isNotEmpty() && last.hostName.equals(host, ignoreCase = true))
-                        )
-                    if (matchesLast) last else {
-                        val list = dataUtil.connectionsCache
-                        if (list != null) {
-                            (0 until list.size()).asSequence()
-                                .mapNotNull { list.get(it) }
-                                .firstOrNull { conn ->
-                                    (ip.isNotEmpty() && conn.ip == ip) ||
-                                        (host.isNotEmpty() && conn.hostName.equals(host, ignoreCase = true))
-                                }
-                        } else null
+                val needsExternalLookup = modeState !is AutoModeState.Connected &&
+                    modeState !is AutoModeState.Connecting &&
+                    (global.status == VpnConnectionStatus.CONNECTED ||
+                        global.status == VpnConnectionStatus.CONNECTING)
+
+                if (!needsExternalLookup) {
+                    return@combine combineAutoModeState(modeState, global.status)
+                }
+
+                val last = dataUtil.lastVPNConnection
+                val ip = global.serverIp?.trim().orEmpty()
+                val host = global.serverHost?.trim().orEmpty()
+                val matchesLast = last != null && (
+                    (ip.isNotEmpty() && last.ip == ip) ||
+                        (host.isNotEmpty() && last.hostName.equals(host, ignoreCase = true))
+                    )
+                val (countryShort, countryLong) = if (matchesLast) {
+                    last?.countryShort to last?.countryLong
+                } else {
+                    val daoItem = if (ip.isNotEmpty() || host.isNotEmpty()) {
+                        runCatching {
+                            App.instance?.vpnGateItemDao?.findByIpOrHost(ip, host)
+                        }.getOrNull()
+                    } else {
+                        null
                     }
+                    daoItem?.countryShort to daoItem?.countryLong
                 }
                 combineAutoModeState(
                     modeState,
@@ -229,10 +239,11 @@ class AutoModeViewModel(application: Application) : AndroidViewModel(application
                     externalProtocolId = global.protocol,
                     persistedOrigin = dataUtil.getLastConnectionOrigin(),
                     persistedServerKey = dataUtil.getLastConnectionServerKey(),
-                    externalCountryShort = matchedConn?.countryShort,
-                    externalCountryLong = matchedConn?.countryLong,
+                    externalCountryShort = countryShort,
+                    externalCountryLong = countryLong,
                 )
             }
+                .flowOn(Dispatchers.IO)
                 .collectLatest { _displayState.value = it }
         }
     }

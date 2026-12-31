@@ -311,7 +311,12 @@ fun SettingsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var excludedAppsCount by remember { mutableStateOf(excludeAppsManager.getExcludedAppsCount()) }
+    var excludedAppsCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        excludedAppsCount = withContext(Dispatchers.IO) {
+            excludeAppsManager.getExcludedAppsCount()
+        }
+    }
     var showExcludedApps by remember { mutableStateOf(false) }
     var autoTimeout by remember { mutableStateOf(dataUtil.getAutoModeTimeoutSeconds()) }
     // v1.0.88: how many times Auto Mode may re-dial one server before moving on.
@@ -1488,7 +1493,6 @@ fun SettingsScreen(
                         }
                         developerMode = dataUtil.getDeveloperMode()
                         recordWifiSsid = WifiSsidAccess.isEnabled(context) && WifiSsidAccess.hasPermission(context)
-                        excludedAppsCount = excludeAppsManager.getExcludedAppsCount()
                         autoTimeout = dataUtil.getAutoModeTimeoutSeconds()
                         autoMaxAttempts = dataUtil.getAutoMaxAttemptsPerServer()
                         serverUpdateInterval = dataUtil.getServerListUpdateIntervalHours()
@@ -1496,6 +1500,7 @@ fun SettingsScreen(
                         serverListCap = dataUtil.getServerListCap()
                         connectionListViewModel.refreshImportedServers()
                         scope.launch {
+                            excludedAppsCount = withContext(Dispatchers.IO) { excludeAppsManager.getExcludedAppsCount() }
                             availableCountries = withContext(Dispatchers.IO) { AutoModeEngine.availableCountries() }
                         }
                         settingsReloadKey++
@@ -1926,7 +1931,9 @@ fun SettingsScreen(
             manager = excludeAppsManager,
             onDismiss = {
                 showExcludedApps = false
-                excludedAppsCount = excludeAppsManager.getExcludedAppsCount()
+                scope.launch {
+                    excludedAppsCount = withContext(Dispatchers.IO) { excludeAppsManager.getExcludedAppsCount() }
+                }
             },
             onSaved = { success ->
                 // The sheet has already closed, so the confirmation snackbar is

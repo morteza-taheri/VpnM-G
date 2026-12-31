@@ -64,20 +64,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -198,8 +200,8 @@ fun DeveloperLogPanel(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val allLines by AutoModeLogStore.lines.collectAsState()
-    val isPaused by AutoModeLogStore.isPaused.collectAsState()
+    val allLines by AutoModeLogStore.lines.collectAsStateWithLifecycle()
+    val isPaused by AutoModeLogStore.isPaused.collectAsStateWithLifecycle()
 
     // Console controls & preferences
     var showControls by remember { mutableStateOf(true) }
@@ -237,12 +239,29 @@ fun DeveloperLogPanel(
         )
     }
 
-    // Live per-level counts across the full buffer for quick triage
-    val errorCount = remember(allLines) { allLines.count { it.level == AutoModeLogStore.Level.ERROR } }
-    val warnCount = remember(allLines) { allLines.count { it.level == AutoModeLogStore.Level.WARN } }
-    val okCount = remember(allLines) { allLines.count { it.level == AutoModeLogStore.Level.SUCCESS } }
-    val infoCount = remember(allLines) { allLines.count { it.level == AutoModeLogStore.Level.INFO } }
-    val debugCount = remember(allLines) { allLines.count { it.level == AutoModeLogStore.Level.DEBUG } }
+    // Single-pass live per-level counts across the full buffer for quick triage
+    val levelCounts = remember(allLines) {
+        var err = 0
+        var wrn = 0
+        var ok = 0
+        var inf = 0
+        var dbg = 0
+        for (line in allLines) {
+            when (line.level) {
+                AutoModeLogStore.Level.ERROR -> err++
+                AutoModeLogStore.Level.WARN -> wrn++
+                AutoModeLogStore.Level.SUCCESS -> ok++
+                AutoModeLogStore.Level.INFO -> inf++
+                AutoModeLogStore.Level.DEBUG -> dbg++
+            }
+        }
+        intArrayOf(err, wrn, ok, inf, dbg)
+    }
+    val errorCount = levelCounts[0]
+    val warnCount = levelCounts[1]
+    val okCount = levelCounts[2]
+    val infoCount = levelCounts[3]
+    val debugCount = levelCounts[4]
 
     val hasActiveFilter = searchQuery.isNotBlank() ||
         selectedSources.size != AutoModeLogStore.Source.entries.size ||
@@ -260,7 +279,7 @@ fun DeveloperLogPanel(
 
     LaunchedEffect(filteredLines.size, autoScroll) {
         if (autoScroll && filteredLines.isNotEmpty()) {
-            listState.animateScrollToItem(filteredLines.size - 1)
+            listState.scrollToItem(filteredLines.size - 1)
         }
     }
 
@@ -273,16 +292,21 @@ fun DeveloperLogPanel(
         label = "consoleHeight",
     )
 
-    val pulseTransition = rememberInfiniteTransition(label = "logPulse")
-    val liveDotAlpha by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "liveDotAlpha",
-    )
+    val staticFullAlpha = remember { mutableFloatStateOf(1f) }
+    val liveDotAlphaState: State<Float> = if (!isPaused) {
+        val pulseTransition = rememberInfiniteTransition(label = "logPulse")
+        pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "liveDotAlpha",
+        )
+    } else {
+        staticFullAlpha
+    }
 
     val palette = rememberLogConsolePalette()
 
@@ -433,7 +457,7 @@ fun DeveloperLogPanel(
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
-                                    .alpha(if (isPaused) 1f else liveDotAlpha)
+                                    .graphicsLayer { alpha = liveDotAlphaState.value }
                                     .clip(CircleShape)
                                     .background(statusDotColor),
                             )
@@ -1000,7 +1024,7 @@ private fun buildLogAnnotatedString(
     pop()
 
     if (query.isNotEmpty()) {
-        val fullLower = line.text.lowercase()
+        val fullLower = line.lowerText
         val queryLower = query.lowercase()
         var index = fullLower.indexOf(queryLower)
         while (index >= 0) {

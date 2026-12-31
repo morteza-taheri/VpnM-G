@@ -99,8 +99,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -208,6 +210,7 @@ fun AutoModeScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                developerMode = viewModel.dataUtil.getDeveloperMode()
                 excludedCountries = viewModel.autoModeExcludedCountries()
                 selectedCountry = viewModel.autoModeCountry()
             }
@@ -226,11 +229,6 @@ fun AutoModeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        AutoModeLogStore.lines.collect {
-            developerMode = viewModel.dataUtil.getDeveloperMode()
-        }
-    }
     LaunchedEffect(state) {
         developerMode = viewModel.dataUtil.getDeveloperMode()
         excludedCountries = viewModel.autoModeExcludedCountries()
@@ -1026,7 +1024,7 @@ private fun ConnectingSpinner(
     color: Color = Color.White,
 ) {
     val transition = rememberInfiniteTransition(label = "connectingSpinner")
-    val angle by transition.animateFloat(
+    val angleState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -1053,7 +1051,7 @@ private fun ConnectingSpinner(
             style = Stroke(width = stroke, cap = StrokeCap.Round),
         )
         // The head: a 260-degree arc fading in behind the leading edge.
-        rotate(angle) {
+        rotate(angleState.value) {
             drawArc(
                 brush = Brush.sweepGradient(
                     0.0f to color.copy(alpha = 0.05f),
@@ -1077,10 +1075,9 @@ private fun AutoConnectHeroButton(
     isExternal: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "hero4StateAnimations")
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.93f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -1089,26 +1086,23 @@ private fun AutoConnectHeroButton(
         label = "pressScale",
     )
 
-    // Continuous motion channels tailored per state
-    val idleBreath by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "idleBreath",
-    )
-    val connectedBreath by infiniteTransition.animateFloat(
-        initialValue = 0.98f,
-        targetValue = 1.09f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "connectedBreath",
-    )
-    val connectingPulse by infiniteTransition.animateFloat(
+    val staticOne = remember { mutableFloatStateOf(1f) }
+    val staticZero = remember { mutableFloatStateOf(0f) }
+
+    // Only run continuous infinite transitions while actively Connecting or Connected;
+    // Disconnected and Error keep zero background Choreographer frame callbacks.
+    val connectingTransition = if (state is AutoModeState.Connecting) {
+        rememberInfiniteTransition(label = "heroConnectingAnimations")
+    } else {
+        null
+    }
+    val connectedTransition = if (state is AutoModeState.Connected) {
+        rememberInfiniteTransition(label = "heroConnectedAnimations")
+    } else {
+        null
+    }
+
+    val connectingPulseState: State<Float> = connectingTransition?.animateFloat(
         initialValue = 0.95f,
         targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
@@ -1116,19 +1110,9 @@ private fun AutoConnectHeroButton(
             repeatMode = RepeatMode.Reverse,
         ),
         label = "connectingPulse",
-    )
-    val errorPulse by infiniteTransition.animateFloat(
-        initialValue = 0.98f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "errorPulse",
-    )
+    ) ?: staticOne
 
-    // Radar expanding waves for Connecting
-    val ripple1 by infiniteTransition.animateFloat(
+    val ripple1State: State<Float> = connectingTransition?.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1136,8 +1120,9 @@ private fun AutoConnectHeroButton(
             repeatMode = RepeatMode.Restart,
         ),
         label = "ripple1",
-    )
-    val ripple2 by infiniteTransition.animateFloat(
+    ) ?: staticZero
+
+    val ripple2State: State<Float> = connectingTransition?.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1145,10 +1130,9 @@ private fun AutoConnectHeroButton(
             repeatMode = RepeatMode.Restart,
         ),
         label = "ripple2",
-    )
+    ) ?: staticZero
 
-    // Rotational orbits
-    val outerOrbitCw by infiniteTransition.animateFloat(
+    val outerOrbitCwState: State<Float> = connectingTransition?.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -1156,8 +1140,9 @@ private fun AutoConnectHeroButton(
             repeatMode = RepeatMode.Restart,
         ),
         label = "outerOrbitCw",
-    )
-    val innerOrbitCcw by infiniteTransition.animateFloat(
+    ) ?: staticZero
+
+    val innerOrbitCcwState: State<Float> = connectingTransition?.animateFloat(
         initialValue = 360f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
@@ -1165,17 +1150,9 @@ private fun AutoConnectHeroButton(
             repeatMode = RepeatMode.Restart,
         ),
         label = "innerOrbitCcw",
-    )
-    val connectedSheenAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "connectedSheenAngle",
-    )
-    val statusDotAlpha by infiniteTransition.animateFloat(
+    ) ?: staticZero
+
+    val statusDotAlphaState: State<Float> = connectingTransition?.animateFloat(
         initialValue = 1f,
         targetValue = 0.25f,
         animationSpec = infiniteRepeatable(
@@ -1183,7 +1160,27 @@ private fun AutoConnectHeroButton(
             repeatMode = RepeatMode.Reverse,
         ),
         label = "statusDotAlpha",
-    )
+    ) ?: staticOne
+
+    val connectedBreathState: State<Float> = connectedTransition?.animateFloat(
+        initialValue = 0.98f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "connectedBreath",
+    ) ?: staticOne
+
+    val connectedSheenAngleState: State<Float> = connectedTransition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "connectedSheenAngle",
+    ) ?: staticZero
 
     // One-shot tactile horizontal shake when entering Error state
     val shakeOffset = remember { Animatable(0f) }
@@ -1257,11 +1254,10 @@ private fun AutoConnectHeroButton(
         label = "animGlow",
     )
 
-    val outerAuraScale = when (state) {
-        is AutoModeState.Disconnected -> idleBreath
-        is AutoModeState.Connecting -> connectingPulse
-        is AutoModeState.Connected -> connectedBreath
-        is AutoModeState.Error -> errorPulse
+    val outerAuraScaleState = when (state) {
+        is AutoModeState.Connecting -> connectingPulseState
+        is AutoModeState.Connected -> connectedBreathState
+        is AutoModeState.Disconnected, is AutoModeState.Error -> staticOne
     }
 
     val stateKey = when (state) {
@@ -1296,36 +1292,38 @@ private fun AutoConnectHeroButton(
                     translationX = shakeOffset.value * density
                 },
         ) {
-            // 1. State-specific ambient aura & radar ripple waves
+            // 1. State-specific ambient aura & radar ripple waves (drawn in Canvas to avoid layout thrashing)
             if (state is AutoModeState.Connecting) {
-                // Staggered dual expanding radar waves
-                Box(
-                    modifier = Modifier
-                        .size((152.dp + (104.dp * ripple1)) * heroScale)
-                        .clip(CircleShape)
-                        .border(
-                            width = (2f * heroScale).coerceAtLeast(1.4f).dp,
-                            color = animPrimary.copy(alpha = (1f - ripple1) * 0.58f),
-                            shape = CircleShape,
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .size((152.dp + (104.dp * ripple2)) * heroScale)
-                        .clip(CircleShape)
-                        .border(
-                            width = (1.6f * heroScale).coerceAtLeast(1.1f).dp,
-                            color = animSecondary.copy(alpha = (1f - ripple2) * 0.48f),
-                            shape = CircleShape,
-                        ),
-                )
+                Canvas(modifier = Modifier.size(outerBoxSize)) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val baseR = (76.dp * heroScale).toPx()
+                    val spanR = (52.dp * heroScale).toPx()
+                    val r1 = ripple1State.value
+                    val r2 = ripple2State.value
+                    drawCircle(
+                        color = animPrimary.copy(alpha = (1f - r1) * 0.58f),
+                        radius = baseR + spanR * r1,
+                        center = center,
+                        style = Stroke(width = (2f * heroScale).coerceAtLeast(1.4f).dp.toPx()),
+                    )
+                    drawCircle(
+                        color = animSecondary.copy(alpha = (1f - r2) * 0.48f),
+                        radius = baseR + spanR * r2,
+                        center = center,
+                        style = Stroke(width = (1.6f * heroScale).coerceAtLeast(1.1f).dp.toPx()),
+                    )
+                }
             }
 
             // Soft radial ambient glow behind button
             Box(
                 modifier = Modifier
                     .size(glowSize)
-                    .scale(outerAuraScale)
+                    .graphicsLayer {
+                        val s = outerAuraScaleState.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -1379,7 +1377,7 @@ private fun AutoConnectHeroButton(
                         // Dual counter-rotating segmented orbital arcs
                         val outerSize = androidx.compose.ui.geometry.Size(outerR * 2f, outerR * 2f)
                         val outerTopLeft = Offset(center.x - outerR, center.y - outerR)
-                        rotate(outerOrbitCw, pivot = center) {
+                        rotate(outerOrbitCwState.value, pivot = center) {
                             drawArc(
                                 color = animPrimary.copy(alpha = 0.85f),
                                 startAngle = 0f,
@@ -1401,7 +1399,7 @@ private fun AutoConnectHeroButton(
                         }
                         val innerSize = androidx.compose.ui.geometry.Size(innerR * 2f, innerR * 2f)
                         val innerTopLeft = Offset(center.x - innerR, center.y - innerR)
-                        rotate(innerOrbitCcw, pivot = center) {
+                        rotate(innerOrbitCcwState.value, pivot = center) {
                             drawArc(
                                 color = animSecondary.copy(alpha = 0.72f),
                                 startAngle = 45f,
@@ -1438,7 +1436,7 @@ private fun AutoConnectHeroButton(
                         )
                         val outerSize = androidx.compose.ui.geometry.Size(outerR * 2f, outerR * 2f)
                         val outerTopLeft = Offset(center.x - outerR, center.y - outerR)
-                        rotate(connectedSheenAngle, pivot = center) {
+                        rotate(connectedSheenAngleState.value, pivot = center) {
                             drawArc(
                                 brush = Brush.sweepGradient(
                                     0f to Color.Transparent,
@@ -1490,7 +1488,11 @@ private fun AutoConnectHeroButton(
             Box(
                 modifier = Modifier
                     .size(haloSize)
-                    .scale(if (state is AutoModeState.Connecting) connectingPulse else 1f)
+                    .graphicsLayer {
+                        val s = connectingPulseState.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -1511,7 +1513,11 @@ private fun AutoConnectHeroButton(
             Surface(
                 modifier = Modifier
                     .size(coreSize)
-                    .scale(pressScale)
+                    .graphicsLayer {
+                        val s = pressScaleState.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .shadow(
                         elevation = when (state) {
                             is AutoModeState.Connected -> 22.dp
@@ -1616,13 +1622,9 @@ private fun AutoConnectHeroButton(
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .alpha(
-                            when (state) {
-                                is AutoModeState.Connecting -> statusDotAlpha
-                                is AutoModeState.Error -> statusDotAlpha
-                                else -> 1f
-                            },
-                        )
+                        .graphicsLayer {
+                            alpha = statusDotAlphaState.value
+                        }
                         .clip(CircleShape)
                         .background(animPrimary),
                 )

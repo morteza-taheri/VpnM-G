@@ -115,8 +115,10 @@ fun StatusScreen(
     val excludeAppsManager = remember { ExcludeAppsManager(context.applicationContext) }
     LaunchedEffect(Unit) { viewModel.start(excludeAppsManager) }
 
-    val lastServer = viewModel.dataUtil.lastVPNConnection
     val tracker by GlobalVpnTracker.vpnState.collectAsStateWithLifecycle()
+    val lastServer = remember(tracker.serverIp, tracker.serverHost, state.statusText) {
+        viewModel.dataUtil.lastVPNConnection
+    }
     val softEtherTelemetry by vn.unlimit.softether.SoftEtherVpnService.runtimeTelemetry.collectAsStateWithLifecycle()
     val isUp = tracker.status == vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED
     val isSoftEther = (tracker.protocol ?: viewModel.currentProtocolLabel())
