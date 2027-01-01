@@ -227,16 +227,6 @@ sealed class AutoModeState {
 }
 
 /**
- * Qualified (hostName, protocol) success remembered for the current network source
- * (either an exact consented Wi-Fi SSID or the physical network type such as Cellular).
- */
-data class NetworkProtocolSuccess(
-    val hostName: String,
-    val protocolId: String,
-    val lastSuccessAt: Long,
-)
-
-/**
  * BLOCK v1.0.75 (D-3) — the reason the currently displayed tunnel is up.
  *
  * [AUTO_CONNECT] — a run the user started (Next-Server continuations keep it).

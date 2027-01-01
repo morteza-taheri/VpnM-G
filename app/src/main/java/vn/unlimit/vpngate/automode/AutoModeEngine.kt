@@ -266,26 +266,6 @@ object AutoModeEngine {
                         }.getOrNull().orEmpty()
                     }
                 },
-                networkProtocolHistoryProvider = { networkType, ssid ->
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            val dao = app.serverHistoryDao ?: return@runCatching emptyList()
-                            val rows = if (networkType == NetworkType.WIFI && !ssid.isNullOrBlank()) {
-                                val exact = dao.recentQualifiedSessionsForWifiSsid(ssid, 100)
-                                if (exact.isNotEmpty()) exact else dao.recentQualifiedSessionsForNetwork(networkType.name, 100)
-                            } else {
-                                dao.recentQualifiedSessionsForNetwork(networkType.name, 100)
-                            }
-                            rows.map { row ->
-                                NetworkProtocolSuccess(
-                                    hostName = row.hostName,
-                                    protocolId = row.protocol,
-                                    lastSuccessAt = row.lastSuccessAt,
-                                )
-                            }
-                        }.getOrDefault(emptyList())
-                    }
-                },
                 throughputHistoryProvider = { networkType ->
                     withContext(Dispatchers.IO) {
                         runCatching {

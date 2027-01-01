@@ -336,8 +336,6 @@ class AutoModeControllerTest {
          * test — exactly the pre-v1.0.75 behaviour.
          */
         history: Map<String, ServerHistoryView> = emptyMap(),
-        /** Smart history per network source / Wi-Fi SSID. */
-        networkProtocolHistory: List<NetworkProtocolSuccess> = emptyList(),
         /** BLOCK v1.0.77: the physical network type the run is judged on. */
         networkType: NetworkType = NetworkType.UNKNOWN,
         /** BLOCK v1.0.77 (REQ-ORIGIN-001): receives (origin, key) or (null, null). */
@@ -359,7 +357,6 @@ class AutoModeControllerTest {
         isTunnelBusy = isTunnelBusy,
         reconnectInitialDelayMs = reconnectInitialDelayMs,
         historyProvider = { history },
-        networkProtocolHistoryProvider = { _, _ -> networkProtocolHistory },
         networkTypeProvider = { networkType },
         persistOrigin = persistOrigin,
         isNetworkAvailable = isNetworkAvailable,
@@ -4115,7 +4112,7 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
-    fun `fastPathPrefersRememberedHealthyProtocolOnMatchingNetwork`() = runBlocking {
+    fun `fastPathHonoursUserConfiguredProtocolPriorityOverHistory`() = runBlocking {
         val c = controller(
             servers = listOf(server("known")),
             priorities = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
@@ -4129,8 +4126,8 @@ val sstp = AutoModeCandidate(
         assertTrue(c.awaitTerminal() is AutoModeState.Connected)
 
         assertEquals(
-            "the remembered healthy protocol on this network must be dialled first: ${adapter.connects}",
-            AutoModeProtocol.SOFTETHER_TCP,
+            "the first enabled protocol in the user's priority list must be dialled first: ${adapter.connects}",
+            AutoModeProtocol.SOFTETHER_UDP,
             adapter.connects.first().second,
         )
     }
@@ -4226,7 +4223,7 @@ val sstp = AutoModeCandidate(
 
     @Test
     fun `fastPathFailureContinuesWithNextEnabledProtocolOnSameServer`() = runBlocking {
-        adapter.failingProtocols += "known" to AutoModeProtocol.SOFTETHER_TCP
+        adapter.failingProtocols += "known" to AutoModeProtocol.SOFTETHER_UDP
         val c = controller(
             servers = listOf(server("known", seUdp = true), server("other")),
             priorities = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
@@ -4240,10 +4237,10 @@ val sstp = AutoModeCandidate(
         val terminal = c.awaitTerminal()
 
         assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
-        assertEquals("the fast path must try the remembered healthy protocol first", AutoModeProtocol.SOFTETHER_TCP, adapter.connects[0].second)
+        assertEquals("the fast path must honor the first user-priority protocol", AutoModeProtocol.SOFTETHER_UDP, adapter.connects[0].second)
         assertEquals("the same server must continue with the next enabled protocol", listOf(
-            "known" to AutoModeProtocol.SOFTETHER_TCP,
             "known" to AutoModeProtocol.SOFTETHER_UDP,
+            "known" to AutoModeProtocol.SOFTETHER_TCP,
         ), adapter.connects.take(2))
         assertEquals("the second protocol on the same server should connect", "known", (terminal as AutoModeState.Connected).hostname)
     }
@@ -4818,61 +4815,6 @@ val sstp = AutoModeCandidate(
          * D1 promises was silently reverted. This pins the corrected behaviour.
          */
 
-        @Test
-        fun networkProtocolHistoryOrdersServersAndPromotesRememberedProtocol() = runBlocking {
-            val now = System.currentTimeMillis()
-            val c = controller(
-                servers = listOf(server("s1"), server("s2"), server("s3")),
-                priorities = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP),
-                networkType = NetworkType.WIFI,
-                networkProtocolHistory = listOf(
-                    NetworkProtocolSuccess("s3", AutoModeProtocol.SOFTETHER_UDP.id, now - 1_000L),
-                    NetworkProtocolSuccess("s2", AutoModeProtocol.SOFTETHER_TCP.id, now - 5_000L),
-                ),
-            )
-            c.start()
-            val terminal = c.awaitTerminal()
-            assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
-            assertEquals(
-                "most recent healthy (server, protocol) on matching network must be tried first",
-                "s3" to AutoModeProtocol.SOFTETHER_UDP,
-                adapter.connects.first(),
-            )
-        }
-
-        @Test
-        fun networkProtocolHistorySkipsInvalidatedAndUnsupportedEntries() = runBlocking {
-            val now = System.currentTimeMillis()
-            val invalidated = knownGood("s3", NetworkType.WIFI, protocol = AutoModeProtocol.SOFTETHER_UDP.id).copy(
-                lastSuccessAt = now - 10_000L,
-                wifiLastFailureAt = now - 1_000L,
-            )
-            val c = controller(
-                servers = listOf(
-                    server("s1", seUdp = true),
-                    server("s2", seUdp = false),
-                    server("s3", seUdp = true),
-                ),
-                priorities = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP),
-                networkType = NetworkType.WIFI,
-                history = mapOf("s3" to invalidated),
-                networkProtocolHistory = listOf(
-                    // s3 had a newer Wi-Fi failure, so it must NOT win
-                    NetworkProtocolSuccess("s3", AutoModeProtocol.SOFTETHER_UDP.id, now - 10_000L),
-                    // s2 does not support SOFTETHER_UDP, so this pair must be skipped
-                    NetworkProtocolSuccess("s2", AutoModeProtocol.SOFTETHER_UDP.id, now - 5_000L),
-                    // s1 supports SOFTETHER_UDP and has no newer failure
-                    NetworkProtocolSuccess("s1", AutoModeProtocol.SOFTETHER_UDP.id, now - 2_000L),
-                ),
-            )
-            c.start()
-            val terminal = c.awaitTerminal()
-            assertTrue(terminal is AutoModeState.Connected)
-            assertEquals(
-                "s1" to AutoModeProtocol.SOFTETHER_UDP,
-                adapter.connects.first(),
-            )
-        }
 
         @Test
         fun skipToNextProtocolWhileConnectedPreservesTunnelWhenOnlyOneProtocolUsable() = runBlocking {

@@ -310,12 +310,6 @@ class AutoModeController(
     private val wifiSsidProvider: () -> String? = { null },
     private val wifiSsidHistoryProvider: suspend (String) -> Map<String, ServerWifiSsidHistoryView> = { emptyMap() },
     /**
-     * Most recent traffic-qualified (hostName, protocol) successes for the active
-     * network source (exact consented Wi-Fi SSID when present, otherwise physical
-     * network type such as Cellular or general Wi-Fi), newest first.
-     */
-    private val networkProtocolHistoryProvider: suspend (NetworkType, String?) -> List<NetworkProtocolSuccess> = { _, _ -> emptyList() },
-    /**
      * BLOCK v1.0.77 (REQ-ORIGIN-001): where the origin of the live tunnel is
      * persisted, so D-3's label survives a process death while the tunnel stays
      * up (the OS kills the activity routinely; the VPN service survives).
@@ -1234,6 +1228,7 @@ enum class AttemptOutcome {
                     val throughputHistory = loadThroughputHistory(networkType)
                     val all = (overrideServers ?: serverProvider())
                         .withMeasuredThroughput(priorities, history, throughputHistory)
+                        .withActiveRtt(priorities)
                         .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                     var untried = all.filter {
                         serverKey(it) !in sessionTriedKeys &&
@@ -1536,6 +1531,7 @@ enum class AttemptOutcome {
                 val throughputHistory = loadThroughputHistory(networkType)
                 val all = (overrideServers ?: serverProvider())
                     .withMeasuredThroughput(priorities, history, throughputHistory)
+                    .withActiveRtt(priorities)
                     .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                 var untried = all.filter {
                     serverKey(it) !in sessionTriedKeys &&
@@ -2849,14 +2845,38 @@ enum class AttemptOutcome {
         )
     }
 
+    private fun List<AutoModeCandidate>.withActiveRtt(
+        priorities: List<AutoModeProtocol>,
+    ): List<AutoModeCandidate> = map { it.copy(activeRttMs = representativeRtt(it, priorities)) }
+
     /**
-     * Auto Connect's history-only server ranking.
+     * Stage 2F-F.15 (D4): Auto Connect's ranking — the Phase 1 primary keys
+     * first, then active RTT as the final tie-break.
      *
-     * Orders servers solely by recorded past behaviour on the current network:
-     * observed real-traffic aggregates first ([byQuality]), then persisted
-     * history/SSID tiers ([applyHistoryTieBreak]) within exact ties. Advertised
-     * VPN Gate speed, ping, score, sessions, and active probe RTT are never
-     * used as ranking inputs.
+     * RTT is applied as a *pass* over the already-primary-sorted list rather
+     * than as one more `thenBy` key, because "missing RTT is neutral" (Y1-a) is
+     * not expressible as a comparable key:
+     *
+     * - `thenBy { it.activeRttMs ?: Long.MAX_VALUE }` is banned by Y1-a and for a
+     *   good reason: it would rank every unmeasured server below every measured
+     *   one, which is exactly the implicit "missing is worse" penalty the stage
+     *   forbids — and a server that simply has not been probed yet would be
+     *   demoted for it.
+     * - returning `0` from the comparator whenever either side is missing is
+     *   neutral in the pairwise sense but is NOT a valid ordering: with
+     *   `A(100ms) == B(unknown) == C(50ms)` and `C < A`, the relation is not
+     *   transitive. `sortedWith` delegates to TimSort, which detects exactly this
+     *   and throws `IllegalArgumentException: Comparison method violates its
+     *   general contract!` on lists large enough to merge — i.e. on real server
+     *   lists. Shipping that would turn a ranking nicety into a crash.
+     *
+     * So the tie-break is a stable insertion pass inside each run of
+     * equal-primary candidates: candidates with a valid RTT are ordered ascending
+     * among themselves, a candidate with no RTT never moves, and it never pushes
+     * another candidate either. RTT therefore only ever orders two candidates
+     * that both have a measurement — the semantics Y1-a asks for — with input
+     * order preserved everywhere else, which keeps the result deterministic
+     * without reaching for identity or hash codes.
      */
     internal fun List<AutoModeCandidate>.sortedForAutoConnect(
         history: Map<String, ServerHistoryView> = emptyMap(),
@@ -2874,9 +2894,11 @@ enum class AttemptOutcome {
             while (runEnd < ordered.size && byQuality.compare(ordered[runStart], ordered[runEnd]) == 0) {
                 runEnd++
             }
-            // Ranking uses only recorded past behaviour (real traffic, then
-            // persisted history/SSID tiers). Advertised speed/ping/score and
-            // diagnostic probe RTT never influence candidate order.
+            // Behavioural ranking is based only on real traffic; RTT is diagnostic, not a rank input.
+            // F.29 §10.2: history runs LAST inside the same equal-quality window,
+            // so it refines the RTT order instead of replacing it. The sort is
+            // stable, which is what makes "RTT first, then history, ties keep
+            // their order" true rather than merely intended.
             applyHistoryTieBreak(ordered, runStart, runEnd, history, network, wifiSsidHistory)
             runStart = runEnd
         }
@@ -3075,31 +3097,8 @@ enum class AttemptOutcome {
         priorities: List<AutoModeProtocol>,
         now: Long,
         wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
-        networkProtocolHistory: List<NetworkProtocolSuccess> = emptyList(),
     ): Pair<AutoModeCandidate, AutoModeProtocol>? {
-        if (network == NetworkType.UNKNOWN) return null
-        if (networkProtocolHistory.isNotEmpty()) {
-            val byHost = all.associateBy { it.hostname?.trim()?.lowercase().orEmpty() }
-            for (entry in networkProtocolHistory) {
-                val hostKey = entry.hostName.trim().lowercase()
-                if (hostKey.isEmpty()) continue
-                val candidate = byHost[hostKey] ?: continue
-                val hostExact = candidate.hostname?.trim().orEmpty()
-                val h = history.viewOf(candidate)
-                val lastFailure = h?.lastFailureAtOn(network)
-                if (lastFailure != null && lastFailure > entry.lastSuccessAt) continue
-                if (network == NetworkType.WIFI) {
-                    val ssidFail = wifiSsidHistory[hostExact]?.lastServerFailureAt
-                    if (ssidFail != null && ssidFail > entry.lastSuccessAt) continue
-                }
-                val protocol = AutoModeProtocol.fromId(entry.protocolId) ?: continue
-                val usable = usableProtocols(candidate, priorities)
-                if (protocol in usable) {
-                    return candidate to protocol
-                }
-            }
-        }
-        if (history.isEmpty()) return null
+        if (history.isEmpty() || network == NetworkType.UNKNOWN) return null
         val cutoff = now - KNOWN_GOOD_WINDOW_MS
         val best = all
             .filter { isKnownGood(it, history, network, cutoff) }
@@ -3107,26 +3106,19 @@ enum class AttemptOutcome {
             .firstOrNull() ?: return null
         val usable = usableProtocols(best, priorities)
         if (usable.isEmpty()) return null
-        return best to orderWithRememberedProtocol(usable, history.viewOf(best)).first()
+        // The user's current Wi-Fi/Cellular priority is authoritative.
+        // Connection history may rank servers, but must never reorder protocols.
+        return best to usable.first()
     }
 
     /**
-     * Promote the remembered healthy protocol (if provided explicitly for this
-     * network/SSID or recorded in [view]) to the front **only** when it is
-     * already in [supported] (i.e. supported by the server, enabled by the user,
-     * and automatable). Disabled or unsupported protocols are never introduced.
+     * The user-configured protocol order is authoritative on every run.
+     * History may influence server ranking, but never protocol priority.
      */
     internal fun orderWithRememberedProtocol(
         supported: List<AutoModeProtocol>,
         view: ServerHistoryView?,
-        preferredProtocol: AutoModeProtocol? = null,
-    ): List<AutoModeProtocol> {
-        val remembered = preferredProtocol
-            ?: view?.lastSuccessProtocol?.let { AutoModeProtocol.fromId(it) }
-            ?: return supported
-        if (remembered !in supported) return supported
-        return listOf(remembered) + supported.filter { it != remembered }
-    }
+    ): List<AutoModeProtocol> = supported
 
     /**
      * F.29 §10: reorder **only within** `[from, to)` — one run of candidates the
@@ -3148,6 +3140,31 @@ enum class AttemptOutcome {
         val slice = ordered.subList(from, to)
         val reordered = slice.sortedWith(historyComparator(history, network, wifiSsidHistory))
         for (i in reordered.indices) slice[i] = reordered[i]
+    }
+
+    /**
+     * Insertion sort over [from, to) comparing only pairs where BOTH sides have a
+     * valid RTT. A candidate without a measured RTT acts as a barrier: it is
+     * neither moved nor moved past.
+     */
+    private fun applyRttTieBreak(
+        ordered: MutableList<AutoModeCandidate>,
+        from: Int,
+        to: Int,
+    ) {
+        for (i in from + 1 until to) {
+            val current = ordered[i]
+            val rtt = current.activeRttMs
+            if (rtt == null) continue
+            var j = i - 1
+            while (j >= 0) {
+                val previous = ordered[j].activeRttMs ?: break
+                if (previous <= rtt) break
+                ordered[j + 1] = ordered[j]
+                j--
+            }
+            ordered[j + 1] = current
+        }
     }
 
     /**
@@ -3340,7 +3357,6 @@ enum class AttemptOutcome {
         val history = loadHistory()
         val runWifiSsid = runNetworkSnapshot.wifiSsid
         val exactWifiHistory = if (runNetworkType == NetworkType.WIFI) loadWifiSsidHistory(runWifiSsid) else emptyMap()
-        val networkProtocolHistory = loadNetworkProtocolHistory(runNetworkType, runWifiSsid)
         val throughputHistory = loadThroughputHistory(runNetworkType)
         val throughputRanked = all.withMeasuredThroughput(
             priorities = priorities,
@@ -3367,7 +3383,6 @@ enum class AttemptOutcome {
                 priorities,
                 System.currentTimeMillis(),
                 exactWifiHistory,
-                networkProtocolHistory,
             )
             if (fastTarget != null) {
                 val (fastServer, fastProtocol) = fastTarget
@@ -3502,39 +3517,12 @@ enum class AttemptOutcome {
             }
         }
 
-        val networkProtocolRecencyByHost = LinkedHashMap<String, Long>()
-        val networkPreferredProtocolByHost = LinkedHashMap<String, AutoModeProtocol>()
-        if (networkProtocolHistory.isNotEmpty()) {
-            for (entry in networkProtocolHistory) {
-                val hostKey = entry.hostName.trim().lowercase()
-                if (hostKey.isEmpty() || networkProtocolRecencyByHost.containsKey(hostKey)) continue
-                val proto = AutoModeProtocol.fromId(entry.protocolId) ?: continue
-                networkProtocolRecencyByHost[hostKey] = entry.lastSuccessAt
-                networkPreferredProtocolByHost[hostKey] = proto
-            }
-        }
-
-        val baseSorted = throughputRanked
+        val qualitySortedByQuality = throughputRanked
+            .withActiveRtt(priorities)
             .sortedForAutoConnect(history, runNetworkType, wifiSsidHistory = exactWifiHistory)
-        val qualitySortedByQuality = if (networkProtocolRecencyByHost.isEmpty()) {
-            baseSorted
-        } else {
-            val (matched, unmatched) = baseSorted.partition { candidate ->
-                val hostKey = candidate.hostname?.trim()?.lowercase().orEmpty()
-                val recency = networkProtocolRecencyByHost[hostKey] ?: return@partition false
-                val h = history.viewOf(candidate)
-                val lastFailure = h?.lastFailureAtOn(runNetworkType)
-                if (lastFailure != null && lastFailure > recency) return@partition false
-                if (runNetworkType == NetworkType.WIFI) {
-                    val ssidFail = exactWifiHistory[candidate.hostname?.trim().orEmpty()]?.lastServerFailureAt
-                    if (ssidFail != null && ssidFail > recency) return@partition false
-                }
-                true
-            }
-            matched.sortedByDescending { candidate ->
-                networkProtocolRecencyByHost[candidate.hostname?.trim()?.lowercase().orEmpty()] ?: 0L
-            } + unmatched
-        }
+        // An unexpected drop seeds its server as the recovery target. Preserve
+        // that target at the head after quality sorting so the remaining
+        // protocols on that server are tested before a different server.
         val qualitySorted = if (fastPreferredServerKey != null) {
             val idx = qualitySortedByQuality.indexOfFirst { serverKey(it) == fastPreferredServerKey }
             if (idx > 0) {
@@ -3545,7 +3533,7 @@ enum class AttemptOutcome {
             val targetKey = serverKey(reconnectTarget)
             val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
             if (targetIndex > 0) {
-                adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of history-ranked servers")
+                adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of quality-ranked servers")
                 listOf(qualitySortedByQuality[targetIndex]) +
                     qualitySortedByQuality.filterIndexed { index, _ -> index != targetIndex }
             } else {
@@ -3555,7 +3543,7 @@ enum class AttemptOutcome {
             qualitySortedByQuality
         }
         adapter.log("[AUTO] Servers available = ${all.size}")
-        adapter.log("[AUTO] Sorted by recorded history (no feed speed/ping/score or RTT)")
+        adapter.log("[AUTO] Sorted by quality")
 
         // If every currently usable server/protocol pair has consumed its
         // reconnect allowance, begin a fresh Auto Mode cycle rather than
@@ -3740,9 +3728,7 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no supported protocol with remaining reconnect allowance")
                 continue
             }
-            val serverTargets = supported.map { protocol ->
-                ReachabilityTarget(server, protocol, probeEndpoint(server, protocol))
-            }
+            val serverTargets = probeTargets(listOf(server), priorities)
             if (reachabilityFilter != null && serverTargets.isNotEmpty()) {
                 val probeStartedAt = System.currentTimeMillis()
                 val gate = try {
@@ -3772,17 +3758,17 @@ enum class AttemptOutcome {
                         "in ${System.currentTimeMillis() - probeStartedAt}ms",
                 )
             }
-            val hostKeyLower = server.hostname?.trim()?.lowercase().orEmpty()
             val explicitOverrideProtocol = protocolOverrideSnapshot
                 ?.takeIf { it.first == serverKey(server) }
                 ?.second
-            val preferredForServer = explicitOverrideProtocol
-                ?: networkPreferredProtocolByHost[hostKeyLower]
-            val protocolOrder = orderWithRememberedProtocol(
-                supported,
-                history.viewOf(server),
-                preferredProtocol = preferredForServer,
-            )
+            // The enabled protocol list already follows the user's saved
+            // Wi-Fi/Cellular priority; history must not reorder this sequence.
+            // Only an explicit "Next Protocol" request promotes its chosen next protocol.
+            val protocolOrder = if (explicitOverrideProtocol != null && explicitOverrideProtocol in supported) {
+                listOf(explicitOverrideProtocol) + supported.filter { it != explicitOverrideProtocol }
+            } else {
+                orderWithRememberedProtocol(supported, history.viewOf(server))
+            }
             attempt++
             sessionAttempts++
             adapter.log("[AUTO] Trying #$attempt ${server.hostname ?: server.ip}")
@@ -4731,23 +4717,6 @@ enum class AttemptOutcome {
         } catch (e: Exception) {
             adapter.log("[HISTORY] exact Wi-Fi history read failed: ${e.javaClass.simpleName}; using general Wi-Fi history")
             emptyMap()
-        }
-    }
-
-    private suspend fun loadNetworkProtocolHistory(
-        networkType: NetworkType,
-        ssid: String?,
-    ): List<NetworkProtocolSuccess> {
-        if (networkType == NetworkType.UNKNOWN) return emptyList()
-        return try {
-            withTimeoutOrNull(HISTORY_READ_TIMEOUT_MS) {
-                networkProtocolHistoryProvider(networkType, ssid?.trim()?.takeIf { it.isNotEmpty() })
-            } ?: emptyList()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            adapter.log("[HISTORY] network/protocol history read failed: ${e.javaClass.simpleName}")
-            emptyList()
         }
     }
 
