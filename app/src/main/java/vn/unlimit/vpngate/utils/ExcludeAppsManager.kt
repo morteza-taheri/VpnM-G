@@ -8,7 +8,9 @@ import vn.unlimit.vpngate.App
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.ExcludedApp
 
-class ExcludeAppsManager(private val context: Context) {
+class ExcludeAppsManager(context: Context) {
+
+    private val appContext: Context = context.applicationContext
 
     interface ExcludeAppsCallback {
         fun updateButtonText(count: Int)
@@ -16,7 +18,7 @@ class ExcludeAppsManager(private val context: Context) {
     }
 
     /** Self package is always excluded — hidden from user, cannot be removed */
-    private val selfPackageName: String get() = context.packageName
+    private val selfPackageName: String get() = appContext.packageName
 
     private var callback: ExcludeAppsCallback? = null
 
@@ -59,33 +61,29 @@ class ExcludeAppsManager(private val context: Context) {
                     // Always call restart callback - it will check if any VPN is running
                     callback?.restartVpnIfRunning()
 
-                    Toast.makeText(context, context.getString(R.string.apps_updated_successfully), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appContext, appContext.getString(R.string.apps_updated_successfully), Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(context, context.getString(R.string.error_saving_apps), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appContext, appContext.getString(R.string.error_saving_apps), Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
     fun updateExcludeAppsButtonText(callback: (String) -> Unit) {
+        updateExcludedAppsCount { userCount ->
+            val text = appContext.getString(R.string.exclude_apps_text, userCount)
+            callback(text)
+        }
+    }
+
+    fun updateExcludedAppsCount(callback: (Int) -> Unit) {
         CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val allExcluded = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
-                // Exclude self from user-visible count
-                val userCount = allExcluded.count { it.packageName != selfPackageName }
-                val text = context.getString(R.string.exclude_apps_text, userCount)
-                withContext(Dispatchers.Main) {
-                    callback(text)
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                val text = context.getString(R.string.exclude_apps_text, 0)
-                withContext(Dispatchers.Main) {
-                    callback(text)
-                }
+            val userCount = getExcludedAppsCount()
+            withContext(Dispatchers.Main) {
+                callback(userCount)
             }
         }
     }

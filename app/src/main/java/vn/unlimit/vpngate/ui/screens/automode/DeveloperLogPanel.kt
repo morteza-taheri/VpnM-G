@@ -79,7 +79,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -90,12 +93,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.automode.AutoModeLogStore
 import vn.unlimit.vpngate.automode.AutoModeState
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
+
+private data class DerivedLogState(
+    val filteredLines: List<AutoModeLogStore.Line> = emptyList(),
+    val errorCount: Int = 0,
+    val warnCount: Int = 0,
+    val okCount: Int = 0,
+    val infoCount: Int = 0,
+    val debugCount: Int = 0,
+)
 
 private data class LogConsolePalette(
     val viewportBg: Color,
@@ -230,38 +244,48 @@ fun DeveloperLogPanel(
         }
     }
 
-    val filteredLines = remember(allLines, effectiveSources, selectedLevels, searchQuery) {
-        AutoModeLogStore.filter(
-            lines = allLines,
-            sources = effectiveSources,
-            levels = selectedLevels,
-            query = searchQuery,
-        )
-    }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isLifecycleStarted = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
 
-    // Single-pass live per-level counts across the full buffer for quick triage
-    val levelCounts = remember(allLines) {
-        var err = 0
-        var wrn = 0
-        var ok = 0
-        var inf = 0
-        var dbg = 0
-        for (line in allLines) {
-            when (line.level) {
-                AutoModeLogStore.Level.ERROR -> err++
-                AutoModeLogStore.Level.WARN -> wrn++
-                AutoModeLogStore.Level.SUCCESS -> ok++
-                AutoModeLogStore.Level.INFO -> inf++
-                AutoModeLogStore.Level.DEBUG -> dbg++
+    var derivedLogState by remember { mutableStateOf(DerivedLogState()) }
+    LaunchedEffect(allLines, effectiveSources, selectedLevels, searchQuery) {
+        derivedLogState = withContext(Dispatchers.Default) {
+            val filtered = AutoModeLogStore.filter(
+                lines = allLines,
+                sources = effectiveSources,
+                levels = selectedLevels,
+                query = searchQuery,
+            )
+            var err = 0
+            var wrn = 0
+            var ok = 0
+            var inf = 0
+            var dbg = 0
+            for (line in allLines) {
+                when (line.level) {
+                    AutoModeLogStore.Level.ERROR -> err++
+                    AutoModeLogStore.Level.WARN -> wrn++
+                    AutoModeLogStore.Level.SUCCESS -> ok++
+                    AutoModeLogStore.Level.INFO -> inf++
+                    AutoModeLogStore.Level.DEBUG -> dbg++
+                }
             }
+            DerivedLogState(
+                filteredLines = filtered,
+                errorCount = err,
+                warnCount = wrn,
+                okCount = ok,
+                infoCount = inf,
+                debugCount = dbg,
+            )
         }
-        intArrayOf(err, wrn, ok, inf, dbg)
     }
-    val errorCount = levelCounts[0]
-    val warnCount = levelCounts[1]
-    val okCount = levelCounts[2]
-    val infoCount = levelCounts[3]
-    val debugCount = levelCounts[4]
+    val filteredLines = derivedLogState.filteredLines
+    val errorCount = derivedLogState.errorCount
+    val warnCount = derivedLogState.warnCount
+    val okCount = derivedLogState.okCount
+    val infoCount = derivedLogState.infoCount
+    val debugCount = derivedLogState.debugCount
 
     val hasActiveFilter = searchQuery.isNotBlank() ||
         selectedSources.size != AutoModeLogStore.Source.entries.size ||
@@ -293,7 +317,7 @@ fun DeveloperLogPanel(
     )
 
     val staticFullAlpha = remember { mutableFloatStateOf(1f) }
-    val liveDotAlphaState: State<Float> = if (!isPaused) {
+    val liveDotAlphaState: State<Float> = if (!isPaused && isLifecycleStarted) {
         val pulseTransition = rememberInfiniteTransition(label = "logPulse")
         pulseTransition.animateFloat(
             initialValue = 1f,

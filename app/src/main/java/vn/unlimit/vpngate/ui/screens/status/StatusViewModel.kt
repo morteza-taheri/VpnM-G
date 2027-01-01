@@ -133,6 +133,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     private lateinit var excludeAppsManager: vn.unlimit.vpngate.utils.ExcludeAppsManager
     private var isStarted = false
     private var isServiceBound = false
+    private var isListenersRegistered = false
 
     // Results of the ActivityResult launchers — surfaced back to the screen
     // via the activity, which forwards here.
@@ -199,8 +200,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         })
-        excludeAppsManager.updateExcludeAppsButtonText { _ ->
-            update { it.copy(excludedAppsCount = excludeAppsManager.getExcludedAppsCount()) }
+        excludeAppsManager.updateExcludedAppsCount { count ->
+            update { it.copy(excludedAppsCount = count) }
         }
         if (isStarted) {
             bindData()
@@ -208,8 +209,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         }
         isStarted = true
         initSSTP()
-        bindData()
         registerListeners()
+        bindData()
         bindService()
 
         viewModelScope.launch {
@@ -240,14 +241,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         handler.removeCallbacksAndMessages(null)
         try {
             if (isStarted) {
-                VpnStatus.removeStateListener(stateListener)
-                VpnStatus.removeByteCountListener(byteCountListener)
-                SoftEtherVpnService.removeStateListener(softEtherStateListener)
-                SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
-                SstpVpnService.removeTrafficListener(sstpTrafficListener)
-                if (this::prefs.isInitialized) {
-                    prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
-                }
+                unregisterListeners()
             }
             TotalTraffic.saveTotal(appContext)
             if (isServiceBound) {
@@ -261,6 +255,14 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onResumeActivity() {
+        if (isStarted) {
+            registerListeners()
+            isSoftEtherConnected = SoftEtherVpnService.currentState == SoftEtherVpnService.STATE_CONNECTED
+            if (this::prefs.isInitialized) {
+                isSSTPConnected = prefs.getBoolean(OscPrefKey.ROOT_STATE.toString(), false)
+            }
+            bindData()
+        }
         if (isServiceBound) return
         try {
             val intent = Intent(appContext, OpenVPNService::class.java)
@@ -279,6 +281,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onPauseActivity() {
         try {
+            unregisterListeners()
             TotalTraffic.saveTotal(appContext)
             if (isServiceBound) {
                 appContext.unbindService(mConnection)
@@ -294,11 +297,29 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun registerListeners() {
+        if (isListenersRegistered) return
+        isListenersRegistered = true
         VpnStatus.addStateListener(stateListener)
         VpnStatus.addByteCountListener(byteCountListener)
         SoftEtherVpnService.addStateListener(softEtherStateListener)
         SoftEtherVpnService.addTrafficListener(softEtherTrafficListener)
         SstpVpnService.addTrafficListener(sstpTrafficListener)
+        if (this::prefs.isInitialized && this::prefsListener.isInitialized) {
+            prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+        }
+    }
+
+    private fun unregisterListeners() {
+        if (!isListenersRegistered) return
+        isListenersRegistered = false
+        VpnStatus.removeStateListener(stateListener)
+        VpnStatus.removeByteCountListener(byteCountListener)
+        SoftEtherVpnService.removeStateListener(softEtherStateListener)
+        SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
+        SstpVpnService.removeTrafficListener(sstpTrafficListener)
+        if (this::prefs.isInitialized && this::prefsListener.isInitialized) {
+            prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+        }
     }
 
     // ------------------------------------------------------------- bind data
@@ -751,7 +772,6 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
-        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         isSSTPConnected = prefs.getBoolean(OscPrefKey.ROOT_STATE.toString(), false)
         if (isSSTPConnected) {

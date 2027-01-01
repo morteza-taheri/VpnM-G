@@ -359,16 +359,12 @@ class SstpVpnService : VpnService() {
             ACTION_VPN_CONNECT -> {
                 isServiceActive = true
                 isSessionActive = true
-                // SEC-F14: a scheduled reconnect must not survive an explicit
-                // user CONNECT. Without this, its delay elapses and calls
-                // initializeClient() with a fresh generation, replacing the
-                // controller this connect is about to install.
-                runBlocking { jobReconnect?.cancelAndJoin() }
-                jobReconnect = null
-                // BLOCK v1.0.78: bump FIRST, so the teardown started on the next
-                // line is already stale and can never stop the service we are
-                // about to use for this connect.
+                // BLOCK v1.0.78 + SEC-F14: bump generation FIRST so any
+                // in-flight reconnect coroutine or old teardown becomes stale
+                // without blocking the Main thread via runBlocking.
                 val generation = beginSessionGeneration()
+                jobReconnect?.cancel()
+                jobReconnect = null
                 controller?.kill(false, null)
                 mWasConnected = false
                 currentConnectedIp = ""
@@ -395,8 +391,9 @@ class SstpVpnService : VpnService() {
             else -> {
                 isServiceActive = false
                 isSessionActive = false
-                // ensure that reconnection has been completely canceled or done
-                runBlocking { jobReconnect?.cancelAndJoin() }
+                beginSessionGeneration()
+                jobReconnect?.cancel()
+                jobReconnect = null
 
                 controller?.disconnect()
                 controller = null

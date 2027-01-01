@@ -135,6 +135,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -227,11 +228,6 @@ fun AutoModeScreen(
             selectedCountry = AutoModeEngine.COUNTRY_RANDOM
             viewModel.setAutoModeCountry(selectedCountry)
         }
-    }
-
-    LaunchedEffect(state) {
-        developerMode = viewModel.dataUtil.getDeveloperMode()
-        excludedCountries = viewModel.autoModeExcludedCountries()
     }
 
     // Permission launchers
@@ -1089,14 +1085,17 @@ private fun AutoConnectHeroButton(
     val staticOne = remember { mutableFloatStateOf(1f) }
     val staticZero = remember { mutableFloatStateOf(0f) }
 
-    // Only run continuous infinite transitions while actively Connecting or Connected;
-    // Disconnected and Error keep zero background Choreographer frame callbacks.
-    val connectingTransition = if (state is AutoModeState.Connecting) {
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isLifecycleStarted = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+
+    // Only run continuous infinite transitions while actively Connecting or Connected
+    // AND the lifecycle is STARTED; off-screen / backgrounded / idle emits zero frames.
+    val connectingTransition = if (isLifecycleStarted && state is AutoModeState.Connecting) {
         rememberInfiniteTransition(label = "heroConnectingAnimations")
     } else {
         null
     }
-    val connectedTransition = if (state is AutoModeState.Connected) {
+    val connectedTransition = if (isLifecycleStarted && state is AutoModeState.Connected) {
         rememberInfiniteTransition(label = "heroConnectedAnimations")
     } else {
         null

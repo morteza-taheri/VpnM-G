@@ -183,6 +183,8 @@ fun HomeScreen(
         activeServer?.let { ServerListPinning.identity(it.ip, it.hostname) }
     }
 
+    var searchDebounceJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     // ----- Data helpers (same threading model as HomeFragment)
     fun applyView(listModel: VPNGateConnectionList?, emptyRes: Int?) {
         searchState.publish(listModel)
@@ -190,6 +192,8 @@ fun HomeScreen(
     }
 
     fun refreshView() {
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
         // Read every query input here, on the main thread, so the background
         // pass never reads Compose state from another thread and so a slow
         // query cannot pick up a newer keyword half way through.
@@ -265,7 +269,15 @@ fun HomeScreen(
 
     fun search(query: String) {
         searchState.onQueryChanged(query)
-        refreshView()
+        searchDebounceJob?.cancel()
+        if (query.isEmpty()) {
+            refreshView()
+        } else {
+            searchDebounceJob = scope.launch {
+                kotlinx.coroutines.delay(140L)
+                refreshView()
+            }
+        }
     }
 
     // ----- Observers (same as old MainActivity + HomeFragment)
@@ -909,6 +921,24 @@ fun HomeScreen(
                             }
                         }
                     } else {
+                        val baseUrl = remember(dataUtil) {
+                            dataUtil.baseUrl ?: "https://www.vpngate.net"
+                        }
+                        var openVpnCounts by remember { mutableStateOf(0 to 0) }
+                        LaunchedEffect(serverItems, profileRows) {
+                            openVpnCounts = withContext(Dispatchers.Default) {
+                                val capable = serverItems.count {
+                                    it.tcpPort > 0 || it.udpPort > 0 || !it.openVpnConfigData.isNullOrBlank()
+                                }
+                                val ready = serverItems.count { conn ->
+                                    val rowReady = conn.hostName?.trim()?.lowercase()
+                                        ?.let { profileRows[it]?.status == OpenVpnProfileStatus.DOWNLOADED }
+                                        ?: false
+                                    !conn.openVpnConfigData.isNullOrBlank() || rowReady
+                                }
+                                capable to ready
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1055,17 +1085,8 @@ fun HomeScreen(
                                     }
                                 }
                                 item(key = "server_list_header") {
-                                    val openVpnCapableCount = remember(serverItems) {
-                                        serverItems.count { it.tcpPort > 0 || it.udpPort > 0 || !it.openVpnConfigData.isNullOrBlank() }
-                                    }
-                                    val openVpnReadyCount = remember(serverItems, profileRows) {
-                                        serverItems.count { conn ->
-                                            val rowReady = conn.hostName?.trim()?.lowercase()
-                                                ?.let { profileRows[it]?.status == OpenVpnProfileStatus.DOWNLOADED }
-                                                ?: false
-                                            !conn.openVpnConfigData.isNullOrBlank() || rowReady
-                                        }
-                                    }
+                                    val openVpnCapableCount = openVpnCounts.first
+                                    val openVpnReadyCount = openVpnCounts.second
                                     Surface(
                                         shape = RoundedCornerShape(22.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1205,26 +1226,8 @@ fun HomeScreen(
                                     },
                                     contentType = { "server_card" },
                                 ) { conn ->
-                                    ServerCard(
-                                        connection = conn,
-                                        dataUtil = dataUtil,
-                                        // BLOCK v1.0.81: the star. Reading the
-                                        // snapshot here subscribes this row to the
-                                        // favourite set, so a tap repaints instantly.
-                                        favourite = vn.unlimit.vpngate.favourites
-                                            .FavouriteServers.isFavourite(conn.hostName),
-                                        onToggleFavourite = {
-                                            vn.unlimit.vpngate.favourites.FavouriteServers
-                                                .toggle(conn.hostName)
-                                        },
-                                        pinned = pinnedKey != null &&
-                                            ServerListPinning.identityOf(conn) == pinnedKey,
-                                        highlight = when {
-                                            !matchesActiveServer(conn, activeServer) -> null
-                                            activeServer?.connecting == true -> ServerCardHighlight.CONNECTING
-                                            else -> ServerCardHighlight.CONNECTED
-                                        },
-                                        onClick = {
+                                    val rowOnClick = remember(conn, context) {
+                                        {
                                             try {
                                                 val intent = Intent(context, DetailActivity::class.java)
                                                 intent.putExtra(
@@ -1235,13 +1238,41 @@ fun HomeScreen(
                                             } catch (e: Exception) {
                                                 e.printStackTrace()
                                             }
-                                        },
-                                        onLongClick = { copyTarget = conn },
-                                        onDownloadOpenVpn = if (OpenVpnProfileManager.canDownloadOnDemand(conn)) {
+                                        }
+                                    }
+                                    val rowOnLongClick = remember(conn) { { copyTarget = conn } }
+                                    val rowOnToggleFavourite: () -> Unit = remember(conn.hostName) {
+                                        {
+                                            vn.unlimit.vpngate.favourites.FavouriteServers
+                                                .toggle(conn.hostName)
+                                        }
+                                    }
+                                    val rowCanDownloadOpenVpn = remember(conn) {
+                                        OpenVpnProfileManager.canDownloadOnDemand(conn)
+                                    }
+                                    val rowOnDownloadOpenVpn = remember(conn, rowCanDownloadOpenVpn, connectionListViewModel) {
+                                        if (rowCanDownloadOpenVpn) {
                                             { connectionListViewModel.downloadOpenVpnProfile(conn) }
                                         } else {
                                             null
+                                        }
+                                    }
+                                    ServerCard(
+                                        connection = conn,
+                                        baseUrl = baseUrl,
+                                        favourite = vn.unlimit.vpngate.favourites
+                                            .FavouriteServers.isFavourite(conn.hostName),
+                                        onToggleFavourite = rowOnToggleFavourite,
+                                        pinned = pinnedKey != null &&
+                                            ServerListPinning.identityOf(conn) == pinnedKey,
+                                        highlight = when {
+                                            !matchesActiveServer(conn, activeServer) -> null
+                                            activeServer?.connecting == true -> ServerCardHighlight.CONNECTING
+                                            else -> ServerCardHighlight.CONNECTED
                                         },
+                                        onClick = rowOnClick,
+                                        onLongClick = rowOnLongClick,
+                                        onDownloadOpenVpn = rowOnDownloadOpenVpn,
                                         profileDownloadStatus = conn.hostName
                                             ?.trim()
                                             ?.lowercase()

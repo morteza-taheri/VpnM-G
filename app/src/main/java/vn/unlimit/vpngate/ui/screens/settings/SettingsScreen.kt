@@ -87,7 +87,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,6 +108,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.OpenVPNService
 import kotlinx.coroutines.Dispatchers
@@ -182,14 +182,14 @@ fun SettingsScreen(
     // Emergency bootstrap sources: automatically fetched on first launch when the
     // local server list is empty, and fetchable anytime via the manual Fetch button.
     val connectionListViewModel: ConnectionListViewModel = viewModel()
-    val emergencySources by connectionListViewModel.emergencySources.collectAsState()
-    val emergencyFetchBusy by connectionListViewModel.emergencyFetchBusy.collectAsState()
+    val emergencySources by connectionListViewModel.emergencySources.collectAsStateWithLifecycle()
+    val emergencyFetchBusy by connectionListViewModel.emergencyFetchBusy.collectAsStateWithLifecycle()
     var emergencyUrlInput by remember { mutableStateOf("") }
     var emergencyLabelInput by remember { mutableStateOf("") }
 
     // Manual & CSV imported servers
-    val manualServers by connectionListViewModel.manualServers.collectAsState()
-    val importedServers by connectionListViewModel.importedServers.collectAsState()
+    val manualServers by connectionListViewModel.manualServers.collectAsStateWithLifecycle()
+    val importedServers by connectionListViewModel.importedServers.collectAsStateWithLifecycle()
     var csvTextInput by remember { mutableStateOf("") }
     var importSummary by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
@@ -622,20 +622,24 @@ fun SettingsScreen(
                     title = stringResource(R.string.auto_mode),
                     icon = Icons.Outlined.Reorder,
                 ) {
+                    val wifiPrioritySummary = remember(showWifiProtocolPriorityDialog, dataUtil) {
+                        dataUtil.getAutoModeProtocolPriority(NetworkType.WIFI)
+                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
+                    }
                     SettingValueRow(
                         title = stringResource(R.string.setting_auto_protocol_priority_wifi),
-                        value = dataUtil.getAutoModeProtocolPriority(NetworkType.WIFI)
-                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
-                            .ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
+                        value = wifiPrioritySummary.ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
                         icon = Icons.Outlined.Reorder,
                         onClick = { showWifiProtocolPriorityDialog = true },
                     )
                     SettingDivider()
+                    val cellularPrioritySummary = remember(showCellularProtocolPriorityDialog, dataUtil) {
+                        dataUtil.getAutoModeProtocolPriority(NetworkType.CELLULAR)
+                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
+                    }
                     SettingValueRow(
                         title = stringResource(R.string.setting_auto_protocol_priority_mobile_data),
-                        value = dataUtil.getAutoModeProtocolPriority(NetworkType.CELLULAR)
-                            .joinToString(" → ") { it.id.lowercase().replace('_', ' ') }
-                            .ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
+                        value = cellularPrioritySummary.ifEmpty { stringResource(R.string.setting_auto_protocol_priority_none) },
                         icon = Icons.Outlined.Reorder,
                         onClick = { showCellularProtocolPriorityDialog = true },
                     )

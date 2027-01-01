@@ -198,17 +198,37 @@ class DataUtil(context: Context?) {
      * only after a successful decode. An unusable payload yields null and is
      * reported; the stored bytes are left untouched rather than overwritten.
      */
+    private val lastConnectionCacheLock = Any()
+    private var cachedLastConnectionJson: String? = null
+    private var cachedLastConnection: VPNGateConnection? = null
+
     var lastVPNConnection: VPNGateConnection?
         get() {
             try {
                 val jsonString = sharedPreferencesSetting!!.getString(
                     VpnLastConnectionStore.PREF_KEY,
                     null
-                ) ?: return null
+                ) ?: run {
+                    synchronized(lastConnectionCacheLock) {
+                        cachedLastConnectionJson = null
+                        cachedLastConnection = null
+                    }
+                    return null
+                }
+                synchronized(lastConnectionCacheLock) {
+                    if (jsonString == cachedLastConnectionJson) {
+                        return cachedLastConnection
+                    }
+                }
                 return when (val result = VpnLastConnectionStore.decode(jsonString)) {
                     is VpnLastConnectionStore.DecodeResult.Decoded -> {
                         if (result.format == VpnLastConnectionStore.Format.LEGACY_R8) {
                             migrateLastConnection(result.connection)
+                        } else {
+                            synchronized(lastConnectionCacheLock) {
+                                cachedLastConnectionJson = jsonString
+                                cachedLastConnection = result.connection
+                            }
                         }
                         result.connection
                     }
@@ -257,9 +277,17 @@ class DataUtil(context: Context?) {
      */
     private fun persistLastVPNConnection(connection: VPNGateConnection): Boolean {
         return try {
-            sharedPreferencesSetting!!.edit()
-                .putString(PREF_LAST_VPN_CONNECTION, VpnLastConnectionStore.encode(connection))
+            val encoded = VpnLastConnectionStore.encode(connection)
+            val saved = sharedPreferencesSetting!!.edit()
+                .putString(PREF_LAST_VPN_CONNECTION, encoded)
                 .commit()
+            if (saved) {
+                synchronized(lastConnectionCacheLock) {
+                    cachedLastConnectionJson = encoded
+                    cachedLastConnection = connection
+                }
+            }
+            saved
         } catch (e: Exception) {
             e.printStackTrace()
             false

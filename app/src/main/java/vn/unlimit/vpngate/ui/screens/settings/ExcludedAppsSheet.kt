@@ -306,16 +306,17 @@ fun ExcludedAppsSheet(
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
             } else {
-                val filtered = if (query.isEmpty()) {
-                    allApps
-                } else {
-                    allApps.filter {
-                        it.appName.contains(query, ignoreCase = true) ||
+                val (userApps, systemApps) = remember(allApps, query) {
+                    val filtered = if (query.isEmpty()) {
+                        allApps
+                    } else {
+                        allApps.filter {
+                            it.appName.contains(query, ignoreCase = true) ||
                                 it.packageName.contains(query, ignoreCase = true)
+                        }
                     }
+                    filtered.filter { !it.isSystem } to filtered.filter { it.isSystem }
                 }
-                val userApps = filtered.filter { !it.isSystem }
-                val systemApps = filtered.filter { it.isSystem }
 
                 // §6 The list is the only scrolling part: `weight(1f)` inside the
                 // Column makes it take the leftover height instead of growing to

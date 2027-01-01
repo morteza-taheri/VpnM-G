@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +70,6 @@ import vn.unlimit.vpngate.repository.OpenVpnProfileStatus
 import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.MonospaceStyle
 import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
-import vn.unlimit.vpngate.utils.DataUtil
 
 /** Highlight of the server the app is currently connecting to / connected to. */
 enum class ServerCardHighlight { CONNECTING, CONNECTED }
@@ -87,7 +87,7 @@ enum class ServerCardHighlight { CONNECTING, CONNECTED }
 @Composable
 fun ServerCard(
     connection: VPNGateConnection,
-    dataUtil: DataUtil?,
+    baseUrl: String = "https://www.vpngate.net",
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -99,7 +99,6 @@ fun ServerCard(
     onDownloadOpenVpn: (() -> Unit)? = null,
     profileDownloadStatus: OpenVpnProfileStatus = OpenVpnProfileStatus.IDLE,
 ) {
-    val baseUrl = dataUtil?.baseUrl ?: "https://www.vpngate.net"
     val extended = ExtendedTheme
     val activeAccent = when (highlight) {
         ServerCardHighlight.CONNECTED -> extended.autoConnected
@@ -694,8 +693,15 @@ fun FlagImage(
         contentAlignment = Alignment.Center,
     ) {
         if (!url.isNullOrBlank() && !imageFailed) {
+            val context = LocalContext.current
+            val imageRequest = remember(url, context) {
+                coil3.request.ImageRequest.Builder(context)
+                    .data(url)
+                    .size(96)
+                    .build()
+            }
             coil3.compose.AsyncImage(
-                model = url,
+                model = imageRequest,
                 contentDescription = derivedCode,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

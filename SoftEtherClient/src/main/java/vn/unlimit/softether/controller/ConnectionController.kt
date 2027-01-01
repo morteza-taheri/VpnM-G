@@ -2145,7 +2145,7 @@ class ConnectionController(
                         packetsSent.addAndGet(deltaTxPkts)
                     }
                     maybePublishTrafficSnapshot()
-                    if (++tickCount % 6 == 0) {
+                    if (++tickCount % 3 == 0) {
                         val connInfo = runCatching { SeNative.nativeGetConnInfo(handle) }.getOrNull()
                         vn.unlimit.softether.SoftEtherVpnService.publishRuntimeTelemetry(
                             OfficialSoftEtherEngine.parseRuntimeTelemetry(
@@ -2156,7 +2156,7 @@ class ConnectionController(
                             ),
                         )
                     }
-                    delay(500)
+                    delay(1000)
                 } catch (_: CancellationException) {
                     break
                 } catch (e: Exception) {

@@ -120,4 +120,23 @@ class AutoModeLogStoreTest {
         assertEquals(1, matches.size)
         assertTrue(matches.first().text.contains("Handover"))
     }
+
+    @Test
+    fun coalescedModeBuffersUiEmissionsWhileSnapshotsRemainImmediate() {
+        AutoModeLogStore.setUiCoalesceIntervalMs(500L)
+        try {
+            repeat(50) { i ->
+                AutoModeLogStore.add(AutoModeLogStore.Source.SOFTETHER, "burst $i")
+            }
+            // Immediate read paths always see all buffered lines even before flush.
+            assertEquals(50, AutoModeLogStore.filterFor(null).size)
+            assertTrue(AutoModeLogStore.asText().contains("burst 49"))
+
+            AutoModeLogStore.flushPending()
+            assertEquals(50, AutoModeLogStore.lines.value.size)
+        } finally {
+            AutoModeLogStore.setUiCoalesceIntervalMs(0L)
+            AutoModeLogStore.clear()
+        }
+    }
 }
