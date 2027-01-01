@@ -18,13 +18,12 @@ object ServerActions {
      * refresh cannot resurrect it.
      *
      * Ordering matters: the tombstone is written FIRST, so even a concurrent
-     * refresh that is already merging cannot re-insert the row. Raw SQL is used
-     * for the Room deletions for the same reason as [ServerPurge]: adding
-     * single-row DAO methods would force every test fake to implement them,
-     * and the four deletes belong to one atomic maintenance transaction.
+     * refresh that is already merging cannot re-insert the row. Catalogue rows
+     * are deleted in the primary database transaction; performance evidence is
+     * removed through the dedicated history DAO in its own transaction.
      *
-     * The connected server is intentionally NOT protected here — the user
-     * explicitly chose this row, and the tunnel stays up until they disconnect.
+     * The connected server is intentionally not disconnected or stopped here.
+     * Deleting its catalogue row must not alter the live VPN service/session.
      */
     fun delete(hostName: String, importStore: ManualImportStore? = null) {
         val host = hostName.trim()
