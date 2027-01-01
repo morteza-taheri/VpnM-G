@@ -239,6 +239,59 @@ interface ServerHistoryDao {
     @Query("DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 0 AND createdAt < :before")
     fun pruneOldThroughputSamples(before: Long)
 
+    /** Delete every history projection for one server in the dedicated history database. */
+    @Query("DELETE FROM server_history_summary WHERE hostName = :hostName")
+    fun deleteSummaryForHost(hostName: String): Int
+
+    @Query("DELETE FROM server_history_protocol WHERE hostName = :hostName")
+    fun deleteProtocolsForHost(hostName: String): Int
+
+    @Query("DELETE FROM server_history_event WHERE hostName = :hostName")
+    fun deleteEventsForHost(hostName: String): Int
+
+    @Query("DELETE FROM server_performance_summary WHERE hostName = :hostName")
+    fun deletePerformanceForHost(hostName: String): Int
+
+    @Query("DELETE FROM server_history_wifi_ssid WHERE hostName = :hostName")
+    fun deleteWifiSsidSummariesForHost(hostName: String): Int
+
+    /** Keep the active server's evidence while removing every other server's history. */
+    @Query("DELETE FROM server_history_summary WHERE hostName != :keepHost")
+    fun deleteSummariesExceptHost(keepHost: String): Int
+
+    @Query("DELETE FROM server_history_protocol WHERE hostName != :keepHost")
+    fun deleteProtocolsExceptHost(keepHost: String): Int
+
+    @Query("DELETE FROM server_history_event WHERE hostName != :keepHost")
+    fun deleteEventsExceptHost(keepHost: String): Int
+
+    @Query("DELETE FROM server_performance_summary WHERE hostName != :keepHost")
+    fun deletePerformanceExceptHost(keepHost: String): Int
+
+    @Query("DELETE FROM server_history_wifi_ssid WHERE hostName != :keepHost")
+    fun deleteWifiSsidSummariesExceptHost(keepHost: String): Int
+
+    @Transaction
+    fun deleteServerHistory(hostName: String) {
+        val host = hostName.trim()
+        if (host.isEmpty()) return
+        deleteSummaryForHost(host)
+        deleteProtocolsForHost(host)
+        deleteEventsForHost(host)
+        deletePerformanceForHost(host)
+        deleteWifiSsidSummariesForHost(host)
+    }
+
+    @Transaction
+    fun deleteHistoryExceptHost(keepHost: String) {
+        val keep = keepHost.trim()
+        deleteSummariesExceptHost(keep)
+        deleteProtocolsExceptHost(keep)
+        deleteEventsExceptHost(keep)
+        deletePerformanceExceptHost(keep)
+        deleteWifiSsidSummariesExceptHost(keep)
+    }
+
     // ---------------------------------------------------------------------
     // Writes
     // ---------------------------------------------------------------------
