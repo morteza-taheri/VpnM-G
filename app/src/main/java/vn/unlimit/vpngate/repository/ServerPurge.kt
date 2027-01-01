@@ -46,17 +46,19 @@ object ServerPurge {
         // interfaces: adding abstract methods there would force every test fake
         // to implement them, and the purge is one atomic maintenance operation
         // rather than part of the repository's normal query surface.
+        // The catalogue and performance history are separate databases.
+        // Only delete catalogue rows here; the dedicated history DAO owns its
+        // own transaction and also clears performance/SSID aggregates.
         val db = app.appDatabase.openHelper.writableDatabase
         db.beginTransaction()
         try {
             db.execSQL("DELETE FROM vpngateitem WHERE hostName != ?", arrayOf<Any>(keep))
-            db.execSQL("DELETE FROM server_history_summary WHERE hostName != ?", arrayOf<Any>(keep))
-            db.execSQL("DELETE FROM server_history_protocol WHERE hostName != ?", arrayOf<Any>(keep))
-            db.execSQL("DELETE FROM server_history_event WHERE hostName != ?", arrayOf<Any>(keep))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+        runCatching { app.serverHistoryDao.deleteHistoryExceptHost(keep) }
+            .onFailure { android.util.Log.e("ServerPurge", "Could not purge server history", it) }
 
         if (keepHost == null) {
             FavouriteServers.clear()
