@@ -483,6 +483,19 @@ interface ServerHistoryDao {
         if (performance.isNotEmpty()) insertPerformanceSummaries(performance)
         if (wifiSsids.isNotEmpty()) insertWifiSsidSummaries(wifiSsids)
     }
+
+    /**
+     * Reset all server connection history across all protocols, network types,
+     * throughput aggregates, diagnostic events, and Wi-Fi SSID records.
+     */
+    @Transaction
+    fun clearAllHistory() {
+        clearSummaries()
+        clearProtocolSummaries()
+        clearEvents()
+        clearPerformanceSummaries()
+        clearWifiSsidSummaries()
+    }
 }
 
 /** Narrow read model for recent traffic-qualified (host, protocol) successes on a network source. */

@@ -122,9 +122,10 @@ import vn.unlimit.vpngate.automode.AutoModeEngine
 import vn.unlimit.vpngate.automode.AutoModeLogStore
 import vn.unlimit.vpngate.automode.AutoModeProtocol
 import vn.unlimit.vpngate.data.model.CollectorLog
+import androidx.compose.ui.platform.testTag
 import vn.unlimit.vpngate.history.NetworkType
+import vn.unlimit.vpngate.history.ServerHistoryReset
 import vn.unlimit.vpngate.history.WifiSsidAccess
-import vn.unlimit.vpngate.provider.BaseProvider
 import vn.unlimit.vpngate.repository.ManualCsvImport
 import vn.unlimit.vpngate.repository.ServerListUpdateScheduler
 import vn.unlimit.vpngate.ui.components.FlagImage
@@ -351,6 +352,7 @@ fun SettingsScreen(
     var serverListCap by remember { mutableStateOf(dataUtil!!.getServerListCap()) }
     var showServerListCapPicker by remember { mutableStateOf(false) }
     var showPurgeServersConfirm by remember { mutableStateOf(false) }
+    var showResetHistoryConfirm by remember { mutableStateOf(false) }
     var showServerUpdateIntervalPicker by remember { mutableStateOf(false) }
     var showServerUpdateTimeoutPicker by remember { mutableStateOf(false) }
     var settingsReloadKey by remember { mutableIntStateOf(0) }
@@ -384,24 +386,16 @@ fun SettingsScreen(
         "فارسی",
     )
 
-    fun clearListServerCache(showToast: Boolean) {
+    fun resetConnectionHistory() {
         scope.launch {
-            // v1.0.54 (§1.6.47) PART 2.3: the one manual cache control. It
-            // clears transient files only (app cacheDir + a legacy marker) and
-            // has no database access, so the server dataset, imported/manual
-            // servers, emergency sources, excluded apps and settings are all
-            // untouched.
-            val ok = withContext(Dispatchers.IO) { dataUtil.clearTransientCache() }
-            if (ok) {
-                if (showToast) {
-                    Toast.makeText(context, context.getString(R.string.setting_clear_cache_success), Toast.LENGTH_SHORT).show()
-                }
-                withContext(Dispatchers.IO) {
-                    context.sendBroadcast(Intent(BaseProvider.ACTION.ACTION_CLEAR_CACHE))
-                }
-            } else if (showToast) {
-                Toast.makeText(context, context.getString(R.string.setting_clear_cache_error), Toast.LENGTH_SHORT).show()
-            }
+            val ok = ServerHistoryReset.resetAll(context)
+            Toast.makeText(
+                context,
+                context.getString(
+                    if (ok) R.string.setting_reset_history_success else R.string.setting_reset_history_error,
+                ),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -1519,11 +1513,12 @@ fun SettingsScreen(
                     icon = Icons.Outlined.DeleteOutline,
                 ) {
                     SettingActionRow(
-                        title = stringResource(R.string.setting_cache_clear_label),
-                        subtitle = stringResource(R.string.setting_cache_clear_subtitle),
-                        icon = Icons.Outlined.DeleteOutline,
-                        actionLabel = stringResource(R.string.setting_cache_clear),
-                        onClick = { clearListServerCache(true) },
+                        title = stringResource(R.string.setting_reset_history_label),
+                        subtitle = stringResource(R.string.setting_reset_history_subtitle),
+                        icon = Icons.Outlined.Refresh,
+                        actionLabel = stringResource(R.string.setting_reset_history_action_label),
+                        onClick = { showResetHistoryConfirm = true },
+                        modifier = Modifier.testTag("reset_connection_history_row"),
                     )
                     SettingDivider()
                     SettingActionRow(
@@ -1878,6 +1873,28 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPurgeServersConfirm = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showResetHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetHistoryConfirm = false },
+            title = { Text(stringResource(R.string.setting_reset_history_label)) },
+            text = { Text(stringResource(R.string.setting_reset_history_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetHistoryConfirm = false
+                        resetConnectionHistory()
+                    },
+                    modifier = Modifier.testTag("confirm_reset_connection_history_button"),
+                ) { Text(stringResource(R.string.setting_reset_history_confirm_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetHistoryConfirm = false }) {
                     Text(stringResource(android.R.string.cancel))
                 }
             },

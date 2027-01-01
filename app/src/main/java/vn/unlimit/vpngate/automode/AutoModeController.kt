@@ -2709,6 +2709,25 @@ enum class AttemptOutcome {
         setState(AutoModeState.Disconnected)
     }
 
+    /**
+     * Clears persisted/in-memory server connection history trackers (quarantine,
+     * wedge ledger, quality-rejection window, and when idle, session attempt state).
+     */
+    fun resetConnectionHistoryState(isTunnelActive: Boolean) {
+        quarantine.clear()
+        qualityRejectWindow.clear()
+        wedgeTracker.clearAll()
+        if (!isTunnelActive && _state.value !is AutoModeState.Connecting && _state.value !is AutoModeState.Connected) {
+            sessionTriedKeys.clear()
+            synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+            currentServerTriedProtocols.clear()
+            currentServerProtocolKey = null
+            preferredProtocolOverride = null
+            recoveryPolicy.reset()
+            connectedCandidate = null
+        }
+    }
+
     /** Â§7 filter + Â§8 ordering. Visible for tests. */
     fun compatibleServers(
         all: List<AutoModeCandidate>,
@@ -5189,6 +5208,11 @@ class WedgeTracker {
     /** Forget [key]'s record — a verified tunnel proves it does not wedge. */
     fun clear(key: String) {
         wedges.remove(key)
+    }
+
+    /** Forget every server's wedge record. */
+    fun clearAll() {
+        wedges.clear()
     }
 
     /** Drop every record. Test seam only; production never calls this. */

@@ -107,10 +107,9 @@
     </string-array>
     <string name="setting_startup_screen_subtitle">Choose startup screen after app start with at least connection success.\nIf no connection success before list screen always display.\nStartup screen also display when tap to notification.</string>
     <string name="enable_notification_speed_hint">Display speed/statistics in notification. If turn off only connect status display in notification and battery usage may fewer.</string>
-    <string name="setting_cache_label">Cache</string>
-    <string name="setting_cache_clear">Clear now</string>
-    <string name="setting_clear_cache_success">Clear cache success</string>
-    <string name="setting_clear_cache_error">Some thing when wrong. Cache can\'t clear</string>
+    <string name="setting_reset_history_action_label">Reset now</string>
+    <string name="setting_reset_history_success">Server connection history reset to default</string>
+    <string name="setting_reset_history_error">Could not reset connection history</string>
     <string name="startup_screen_auto">Auto Connect screen</string>
     <string name="startup_screen_list">List screen</string>
     <string name="startup_screen_status">Status screen</string>
@@ -453,8 +452,10 @@
          unchanged — without this message the user cannot tell a failed
          update from a no-op. -->
     <string name="server_list_update_preserved">Server list could not be updated — stored list preserved</string>
-    <string name="setting_cache_clear_label">Clear cache</string>
-    <string name="setting_cache_clear_subtitle">Removes temporary files only. Your server list, imported servers, emergency sources, excluded apps and settings are kept.</string>
+    <string name="setting_reset_history_label">Reset server connection history</string>
+    <string name="setting_reset_history_subtitle">Clears all recorded connection successes, failures, timeouts, SSIDs, and network conditions back to default. Your server list and settings are kept.</string>
+    <string name="setting_reset_history_confirm">Clear all recorded successful and failed server connection attempts across every Wi-Fi SSID, cellular network, and protocol, and restore server ranking history to default? Your server list, favourites, and settings are kept.</string>
+    <string name="setting_reset_history_confirm_action">Reset</string>
     <string name="emergency_source_restore_default">Restore default source</string>
     <string name="emergency_source_default_label">Default</string>
     <string name="server_pinned_badge">PINNED</string>

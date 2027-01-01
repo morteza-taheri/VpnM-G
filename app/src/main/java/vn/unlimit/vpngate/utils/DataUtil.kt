@@ -22,7 +22,6 @@ import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.models.VPNGateConnectionList
 import vn.unlimit.routing.IpCidr
-import java.io.File
 
 /**
  * Manager shared preferences data
@@ -71,14 +70,7 @@ class DataUtil(context: Context?) {
 
     /**
      * The stored server list, read from the Room dataset.
-     *
-     * v1.0.54 (§1.6.47) PART 2.3: this used to be a `var` whose setter wrote a
-     * legacy on-disk "cache expiry marker" (`CONNECTION_CACHE_KEY`) computed
-     * from the removed "Cache save time" setting. Nothing ever read that
-     * marker to decide anything — the KDoc of the setter said so explicitly —
-     * and no code assigned this property, so it is a `val` now and the marker
-     * is gone. Server-list freshness is governed solely by
-     * [getServerListUpdateIntervalHours].
+     * Server-list freshness is governed solely by [getServerListUpdateIntervalHours].
      */
     val connectionsCache: VPNGateConnectionList?
         /**
@@ -102,30 +94,6 @@ class DataUtil(context: Context?) {
             }
             return null
         }
-
-    /**
-     * v1.0.54 (§1.6.47) PART 2.3: the single manual "Clear cache" action.
-     *
-     * What it clears — and nothing else:
-     *  - the app's transient `cacheDir` (downloaded flag images, HTTP response
-     *    cache, and any other throwaway file the platform put there);
-     *  - the legacy `CONNECTION_CACHE_KEY` expiry marker, if an older install
-     *    left one behind.
-     *
-     * What it must NEVER touch, by contract (and because it is not reachable
-     * from here): the persisted server dataset in Room, imported/manual
-     * servers, emergency-source configuration, the excluded-apps table, and
-     * every user preference. There is no database access in this function at
-     * all.
-     *
-     * @return true when the cleanup ran to completion (an already-empty cache
-     *   is a success, not a failure).
-     */
-    fun clearTransientCache(): Boolean {
-        val ok = clearTransientCache(mContext?.cacheDir, mContext?.filesDir)
-        if (!ok) Log.w(TAG, "Clear cache finished with at least one entry it could not delete")
-        return ok
-    }
 
     val connectionCacheUpdatedAt: Long
         get() = sharedPreferencesSetting?.getLong(CONNECTION_CACHE_UPDATED_AT_KEY, 0L) ?: 0L
@@ -898,6 +866,14 @@ class DataUtil(context: Context?) {
             ?.apply()
     }
 
+    /** Clears remembered Auto Mode last-success host and protocol preferences. */
+    fun clearAutoLastSuccess() {
+        sharedPreferencesSetting?.edit()
+            ?.remove(AUTO_LAST_SUCCESS_HOST)
+            ?.remove(AUTO_LAST_SUCCESS_PROTOCOL)
+            ?.apply()
+    }
+
     // ── BLOCK v1.0.76 — APP UPDATE CHECKER ───────────────────────────────
 
     /** Last automatic update check (epoch ms; 0 = never checked). */
@@ -928,16 +904,9 @@ class DataUtil(context: Context?) {
         setBooleanSetting(SETTING_DEVELOPER_MODE, enabled)
     }
 
-    // v1.0.54 (§1.6.47) PART 2.3: `getCacheSaveTimeMinutes()` and the
-    // "Cache save time" preference are REMOVED. The value only ever fed the
-    // legacy on-disk expiry marker (see [clearTransientCache]), which no code
-    // path consulted; server-list freshness has always been decided by
-    // [getServerListUpdateIntervalHours]. The fixed policy is therefore: the
-    // list refreshes on the configured 1..24 h interval (default 12 h) and on
-    // an explicit user refresh, and the only manual cache control is
-    // [clearTransientCache]. A `SETTING_CACHE_TIME_KEY` left behind by an
-    // older install is inert — nothing reads it — and is deliberately not
-    // deleted (removing user data was not requested).
+    // Server-list freshness is decided by [getServerListUpdateIntervalHours]
+    // and explicit user refreshes. A `SETTING_CACHE_TIME_KEY` left behind by an
+    // older install is inert and ignored.
 
     companion object {
         const val TAG = "DataUtil"
@@ -1170,52 +1139,7 @@ class DataUtil(context: Context?) {
         const val AUTO_LAST_SUCCESS_HOST: String = "AUTO_LAST_SUCCESS_HOST"
         const val AUTO_LAST_SUCCESS_PROTOCOL: String = "AUTO_LAST_SUCCESS_PROTOCOL"
         private const val USE_ALTERNATIVE_SERVER = "USE_ALTERNATIVE_SERVER"
-        const val CONNECTION_CACHE_KEY = "CONNECTION_CACHE_KEY"
         const val CONNECTION_CACHE_UPDATED_AT_KEY = "CONNECTION_CACHE_UPDATED_AT_KEY"
-
-        /**
-         * v1.0.55 (`V1054_VERIFY_REPORT` G-1): the pure half of
-         * [clearTransientCache], taking the two directories explicitly.
-         *
-         * It exists because the contract this function has to keep — *"delete
-         * the transient cache and the legacy marker, and nothing else"* — was
-         * asserted in a KDoc comment and nowhere else. The instance method needs
-         * a `Context`, and this module's unit tests run on a plain JVM with no
-         * Robolectric, so the contract could not be tested at all. Taking
-         * `cacheDir` and `filesDir` as arguments makes it testable against two
-         * real temp directories, and it is the same code production runs.
-         *
-         * Deletes:
-         *  - every child of [cacheDir] (the directory itself is kept — it is
-         *    the platform's cache location and removing it would be a change of
-         *    ownership, not a cleanup);
-         *  - `<filesDir>/CONNECTION_CACHE_KEY`, the legacy expiry marker only.
-         *
-         * Never deletes: any other entry in [filesDir] — which is where
-         * `manual_import_servers.json`, the Room database and every other
-         * durable file live — and nothing in this function touches a database,
-         * a DAO or a preference.
-         *
-         * @return false when something could not be deleted; an absent directory
-         *   or an already-clean cache is a success, not a failure.
-         */
-        internal fun clearTransientCache(cacheDir: File?, filesDir: File?): Boolean {
-            var ok = true
-            try {
-                cacheDir?.listFiles()?.forEach { child ->
-                    if (!child.deleteRecursively()) ok = false
-                }
-            } catch (e: Exception) {
-                ok = false
-            }
-            try {
-                val legacy = filesDir?.let { File(it, CONNECTION_CACHE_KEY) }
-                if (legacy != null && legacy.isFile && !legacy.delete()) ok = false
-            } catch (e: Exception) {
-                ok = false
-            }
-            return ok
-        }
 
         /**
          * Check device connect to a network or not

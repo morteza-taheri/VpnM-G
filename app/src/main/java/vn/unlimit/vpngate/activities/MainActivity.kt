@@ -46,9 +46,6 @@ class MainActivity : AppCompatActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             when (Objects.requireNonNull<String?>(intent.action)) {
                 BaseProvider.ACTION.ACTION_CHANGE_NETWORK_STATE -> {}
-                BaseProvider.ACTION.ACTION_CLEAR_CACHE ->
-                    connectionListViewModel?.vpnGateConnectionList?.postValue(null)
-
                 BaseProvider.ACTION.ACTION_CONNECT_VPN -> {}
                 else -> {}
             }
@@ -81,7 +78,6 @@ class MainActivity : AppCompatActivity() {
 
         val filter = IntentFilter()
         filter.addAction(BaseProvider.ACTION.ACTION_CHANGE_NETWORK_STATE)
-        filter.addAction(BaseProvider.ACTION.ACTION_CLEAR_CACHE)
         filter.addAction(BaseProvider.ACTION.ACTION_CONNECT_VPN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(broadcastReceiver, filter, RECEIVER_EXPORTED)

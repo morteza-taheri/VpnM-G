@@ -481,6 +481,18 @@ object AutoModeEngine {
             if (code.isBlank() || name.isBlank()) null else code to name
         }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
 
+    /**
+     * Resets in-memory Auto Mode server history (quarantines, wedge strikes,
+     * quality-rejection windows, and idle session state) back to default.
+     */
+    fun resetConnectionHistory(isTunnelActive: Boolean) {
+        WedgeTracker.process.clearAll()
+        controller?.resetConnectionHistoryState(isTunnelActive = isTunnelActive)
+        if (!isTunnelActive && _state.value !is AutoModeState.Connecting && _state.value !is AutoModeState.Connected) {
+            AutoModeRun.lastSuccess = null
+        }
+    }
+
     const val COUNTRY_RANDOM = "RANDOM"
 
     /** Pure country gate; input order is preserved for the existing ranking policy. */

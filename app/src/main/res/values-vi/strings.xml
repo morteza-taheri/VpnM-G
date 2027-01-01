@@ -70,10 +70,9 @@
     <string name="setting_auto_mode_progress_notification">Thông báo tiến trình Auto Mode</string>
     <string name="setting_auto_mode_progress_notification_hint">Hiển thị quá trình quét máy chủ và thử kết nối. Mặc định tắt; thông báo dịch vụ VPN bắt buộc vẫn hiển thị khi đang kết nối.</string>
     <string name="enable_notification_speed_hint">Hiển thị tốc độ/thống kê lưu lượng ở bảng thông báo. Nếu tắt chỉ trạng thái kết nối được hiển thị và tiêu thụ pin có thể giảm một chút.</string>
-    <string name="setting_cache_label">Bộ nhớ đệm</string>
-    <string name="setting_cache_clear">Xóa ngay</string>
-    <string name="setting_clear_cache_success">Xóa bộ nhớ đệm thành công</string>
-    <string name="setting_clear_cache_error">Có lỗi xảy ra. Bộ nhớ đệm chưa được xóa</string>
+    <string name="setting_reset_history_action_label">Đặt lại ngay</string>
+    <string name="setting_reset_history_success">Đã đặt lại lịch sử kết nối máy chủ về mặc định</string>
+    <string name="setting_reset_history_error">Không thể đặt lại lịch sử kết nối</string>
     <string name="setting_developer_mode_label">Chế độ nhà phát triển (nhật ký)</string>
     <string name="setting_developer_mode_summary">Giữ nhật ký chẩn đoán bật để khắc phục sự cố. Tắt để có tốc độ tối đa.</string>
     <string name="setting_language_label">Ngôn ngữ</string>
@@ -322,8 +321,10 @@
          the pinned badge, the cache-clear label and the emergency restore button
          in English and Persian only, which left 17 keys rendering in English for
          Vietnamese users and produced 17 new MissingTranslation lint errors. -->
-    <string name="setting_cache_clear_label">Xóa bộ nhớ đệm</string>
-    <string name="setting_cache_clear_subtitle">Chỉ xóa các tệp tạm. Danh sách máy chủ, máy chủ đã nhập, nguồn khẩn cấp, ứng dụng bị loại trừ và cài đặt của bạn được giữ nguyên.</string>
+    <string name="setting_reset_history_label">Đặt lại lịch sử kết nối máy chủ</string>
+    <string name="setting_reset_history_subtitle">Xóa toàn bộ lịch sử kết nối thành công, thất bại, SSID và các điều kiện mạng về mặc định. Danh sách máy chủ và cài đặt được giữ nguyên.</string>
+    <string name="setting_reset_history_confirm">Xóa toàn bộ lịch sử thử kết nối máy chủ thành công và thất bại trên mọi Wi-Fi SSID, mạng di động và giao thức để đưa về mặc định? Danh sách máy chủ, mục yêu thích và cài đặt được giữ nguyên.</string>
+    <string name="setting_reset_history_confirm_action">Đặt lại</string>
     <string name="emergency_source_restore_default">Khôi phục nguồn mặc định</string>
     <string name="emergency_source_default_label">Mặc định</string>
     <string name="server_pinned_badge">ĐÃ GHIM</string>
