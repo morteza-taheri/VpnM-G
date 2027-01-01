@@ -486,16 +486,27 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
      * list from Room so the row disappears immediately. [DeletedServers]
      * keeps the tombstone so the next accepted refresh cannot bring it back.
      */
-    fun deleteServer(hostName: String, onDone: () -> Unit = {}) {
+    fun deleteServer(
+        hostName: String,
+        onError: (Throwable) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                vn.unlimit.vpngate.repository.ServerActions.delete(
-                    hostName = hostName,
-                    importStore = App.instance?.manualImportStore,
-                )
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    vn.unlimit.vpngate.repository.ServerActions.delete(
+                        hostName = hostName,
+                        importStore = App.instance?.manualImportStore,
+                    )
+                }
             }
-            refreshFromDatabase()
-            onDone()
+            result.onSuccess {
+                refreshFromDatabase()
+                onDone()
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to delete server $hostName", err)
+                onError(err)
+            }
         }
     }
 

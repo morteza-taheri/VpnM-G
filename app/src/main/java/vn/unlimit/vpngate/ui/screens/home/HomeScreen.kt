@@ -1368,7 +1368,17 @@ fun HomeScreen(
                         deleteTarget = null
                         val identity = target.hostName?.trim().orEmpty()
                             .ifEmpty { target.ip.orEmpty() }
-                        connectionListViewModel.deleteServer(identity) {
+                        connectionListViewModel.deleteServer(
+                            hostName = identity,
+                            onError = {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.error_unknown),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        ) {
+                            refreshView()
                             Toast.makeText(
                                 context,
                                 context.getString(R.string.server_deleted),

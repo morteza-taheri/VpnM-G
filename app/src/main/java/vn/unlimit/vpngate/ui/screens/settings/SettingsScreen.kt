@@ -1850,16 +1850,25 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     showPurgeServersConfirm = false
                     scope.launch {
-                        val result = vn.unlimit.vpngate.repository.ServerPurge
-                            .purgeAllExceptConnected(context)
-                        Toast.makeText(
-                            context,
-                            context.getString(
-                                R.string.setting_purge_servers_done,
-                                result.removedServers,
-                            ),
-                            Toast.LENGTH_LONG,
-                        ).show()
+                        runCatching {
+                            vn.unlimit.vpngate.repository.ServerPurge
+                                .purgeAllExceptConnected(context)
+                        }.onSuccess { result ->
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.setting_purge_servers_done,
+                                    result.removedServers,
+                                ),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }.onFailure {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.error_unknown),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                     }
                 }) { Text(stringResource(R.string.setting_purge_servers_action)) }
             },
