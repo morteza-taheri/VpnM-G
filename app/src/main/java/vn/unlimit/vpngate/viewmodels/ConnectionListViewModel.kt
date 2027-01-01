@@ -488,14 +488,23 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
      */
     fun deleteServer(hostName: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                vn.unlimit.vpngate.repository.ServerActions.delete(
-                    hostName = hostName,
-                    importStore = App.instance?.manualImportStore,
-                )
+            try {
+                withContext(Dispatchers.IO) {
+                    vn.unlimit.vpngate.repository.ServerActions.delete(
+                        hostName = hostName,
+                        importStore = App.instance?.manualImportStore,
+                    )
+                }
+                refreshFromDatabase()
+                onDone()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // A row-action failure must not escape the ViewModel coroutine
+                // and terminate the process. Leave the UI in place so the user
+                // can retry; keep the full exception in logcat for diagnosis.
+                Log.e(TAG, "Failed to delete server '$hostName'", error)
             }
-            refreshFromDatabase()
-            onDone()
         }
     }
 
